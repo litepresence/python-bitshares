@@ -25,6 +25,12 @@ from bitsharesbase.pq.memo import (
     MLKEM_1024_CT_LEN,
 )
 from bitsharesbase.pq.kdf import derive_wallet_key, Argon2idParams, new_salt
+from bitsharesbase.pq.brainkey import (
+    derive_pq_seeds,
+    derive_brainkey_pq_keys,
+    derive_role_info,
+    ROLES,
+)
 
 
 
@@ -233,6 +239,64 @@ class TestPQMemoKATs(unittest.TestCase):
         with self.assertRaises(Exception):
             decode_memo_payload(
                 bytes(tampered), self.dk, self.ek, backend=self.backend
+            )
+
+
+class TestBrainkeyDerivation(unittest.TestCase):
+    """PQ brainkey derivation tests (BSIP-138, Section 3.3)."""
+
+    def setUp(self):
+        self.brainkey = b"my secret brainkey passphrase"
+        self.chain_id = b"bitshares-mainnet-chain-id"
+
+    def test_seed_lengths(self):
+        for role in ROLES:
+            seeds = derive_pq_seeds(
+                self.brainkey, self.chain_id, account_index=0, role=role
+            )
+            self.assertEqual(len(seeds.mldsa_seed), 32)
+            self.assertEqual(len(seeds.mlkem_seed), 64)
+
+    def test_determinism(self):
+        for role in ROLES:
+            s1 = derive_pq_seeds(self.brainkey, self.chain_id, 0, role)
+            s2 = derive_pq_seeds(self.brainkey, self.chain_id, 0, role)
+            self.assertEqual(s1.mldsa_seed, s2.mldsa_seed)
+            self.assertEqual(s1.mlkem_seed, s2.mlkem_seed)
+
+    def test_role_separation(self):
+        seeds = {
+            role: derive_pq_seeds(self.brainkey, self.chain_id, 0, role)
+            for role in ROLES
+        }
+        mldsa_seeds = {s.mldsa_seed for s in seeds.values()}
+        mlkem_seeds = {s.mlkem_seed for s in seeds.values()}
+        self.assertEqual(len(mldsa_seeds), 3, "owner/active/memo ML-DSA seeds differ")
+        self.assertEqual(len(mlkem_seeds), 3, "owner/active/memo ML-KEM seeds differ")
+
+    def test_account_index_separation(self):
+        s0 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner")
+        s1 = derive_pq_seeds(self.brainkey, self.chain_id, 1, "owner")
+        self.assertNotEqual(s0.mldsa_seed, s1.mldsa_seed)
+        self.assertNotEqual(s0.mlkem_seed, s1.mlkem_seed)
+
+    def test_chain_id_separation(self):
+        s_main = derive_pq_seeds(self.brainkey, b"mainnet", 0, "owner")
+        s_test = derive_pq_seeds(self.brainkey, b"testnet", 0, "owner")
+        self.assertNotEqual(s_main.mldsa_seed, s_test.mldsa_seed)
+
+    def test_full_key_material_is_deterministic(self):
+        m1 = derive_brainkey_pq_keys(self.brainkey, self.chain_id, 0)
+        m2 = derive_brainkey_pq_keys(self.brainkey, self.chain_id, 0)
+        for role in ROLES:
+            self.assertEqual(m1[role].mldsa_public_key, m2[role].mldsa_public_key)
+            self.assertEqual(
+                m1[role].mlkem_encapsulation_key,
+                m2[role].mlkem_encapsulation_key,
+            )
+            self.assertEqual(
+                m1[role].mlkem_decapsulation_key,
+                m2[role].mlkem_decapsulation_key,
             )
 
 
