@@ -10,6 +10,11 @@ setup(
     install_requires=open("requirements.txt").readlines(),
     tests_require=open("requirements-test.txt").readlines(),
     include_package_data=True,  # needed for data from manifest
+    entry_points={
+        "console_scripts": [
+            "bitshares-cli = bitshares.cli:main",
+        ],
+    },
     # Use git repo data (latest tag, current commit hash, etc) for building a
     # version number according PEP 440. Conflicts with semantic-release
     setuptools_git_versioning={
