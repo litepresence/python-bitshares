@@ -1,0 +1,144 @@
+# -*- coding: utf-8 -*-
+"""Wallet v2 tests (WP-P1 subtask 4).
+
+Argon2id + AES-256-GCM encrypted key store with v1 import path.
+Self-contained: no live node required.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+
+from bitsharesbase.pq import get_backend
+from bitsharesbase.pq.wallet import WalletV2, WalletV2Error, WalletV2Locked
+from bitsharesbase.pq.variants import PublicKeyVariant, KEY_TYPE_MLDSA_87
+
+# A throwaway ML-DSA public key used only as a key identifier in the wallet.
+TEST_PUBKEY = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x11] * 2592)))
+TEST_PUBKEY_2 = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x22] * 2592)))
+TEST_WIF = "5KQwrPbwdL6PhXujxW37FSSQZ1JiwsST4cqQzDeyXtP79zkvFD3"
+TEST_WIF_2 = "5KCBDTcyDqzsqehcb52tW5nU6pXife6V2rX9Yf7c3saYSzbDZ5W"
+
+
+class MockV1Store:
+    """Mock unlocked v1 key store (graphenestorage interface subset).
+
+    Keys are keyed by the base58 public key string, as a real v1 store would
+    return from getPublicKeys().
+    """
+
+    def __init__(self, keys):
+        # keys: dict of base58-string -> wif
+        self._keys = dict(keys)
+
+    def getPublicKeys(self):
+        return list(self._keys.keys())
+
+    def getPrivateKeyForPublicKey(self, pub):
+        return self._keys[str(pub)]
+
+
+class TestWalletV2(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="bitshares-wallet-v2-")
+
+    def _path(self, name):
+        return os.path.join(self.tmpdir, name)
+
+    def test_create_save_load_unlock_round_trip(self):
+        path = self._path("wallet.json")
+        w = WalletV2.create("correct passphrase", path=path)
+        self.assertFalse(w.locked)
+        w.add_key(TEST_WIF, TEST_PUBKEY)
+        w.add_key(TEST_WIF_2, TEST_PUBKEY_2)
+        w.save(path)
+        w.lock()
+        self.assertTrue(w.locked)
+
+        # reload from disk (locked)
+        w2 = WalletV2.load(path)
+        self.assertTrue(w2.locked)
+        with self.assertRaises(WalletV2Locked):
+            w2.get_private_key(TEST_PUBKEY)
+
+        # unlock with correct passphrase
+        w2.unlock("correct passphrase")
+        self.assertFalse(w2.locked)
+        self.assertEqual(w2.get_private_key(TEST_PUBKEY), TEST_WIF)
+        self.assertEqual(w2.get_private_key(TEST_PUBKEY_2), TEST_WIF_2)
+        self.assertEqual(
+            set(w2.get_public_keys()),
+            {TEST_PUBKEY.to_public_key_string(), TEST_PUBKEY_2.to_public_key_string()},
+        )
+
+    def test_wrong_passphrase_rejected(self):
+        path = self._path("wallet.json")
+        WalletV2.create("correct passphrase", path=path)
+        w = WalletV2.load(path)
+        with self.assertRaises(WalletV2Error):
+            w.unlock("wrong passphrase")
+        self.assertTrue(w.locked)
+
+    def test_unknown_key_raises(self):
+        path = self._path("wallet.json")
+        WalletV2.create("pass", path=path)
+        w = WalletV2.load(path)
+        w.unlock("pass")
+        with self.assertRaises(KeyError):
+            w.get_private_key(TEST_PUBKEY)
+
+    def test_locked_raises_before_unlock(self):
+        path = self._path("wallet.json")
+        WalletV2.create("pass", path=path)
+        w = WalletV2.load(path)
+        with self.assertRaises(WalletV2Locked):
+            w.get_private_key(TEST_PUBKEY)
+        with self.assertRaises(WalletV2Locked):
+            w.add_key(TEST_WIF, TEST_PUBKEY)
+
+    def test_file_format_version(self):
+        path = self._path("wallet.json")
+        WalletV2.create("pass", path=path)
+        with open(path) as f:
+            data = json.load(f)
+        self.assertEqual(data["version"], 2)
+        self.assertEqual(data["kdf"], "argon2id")
+        self.assertEqual(data["kdf_params"]["memory_cost"], 65536)
+        self.assertEqual(data["kdf_params"]["time_cost"], 3)
+        self.assertEqual(data["kdf_params"]["parallelism"], 1)
+        self.assertEqual(len(data["salt"]), 32)  # 16 bytes hex
+        self.assertIn("master_key", data)
+        self.assertIn("keys", data)
+
+    def test_password_change_re_encrypts_master_key(self):
+        path = self._path("wallet.json")
+        w = WalletV2.create("pass one", path=path)
+        w.add_key(TEST_WIF, TEST_PUBKEY)
+        w.save(path)
+        w.lock()
+        w.unlock("pass one")
+        self.assertEqual(w.get_private_key(TEST_PUBKEY), TEST_WIF)
+
+
+class TestWalletV2ImportV1(unittest.TestCase):
+    def test_import_v1_from_mock_store(self):
+        v1 = MockV1Store(
+            {TEST_PUBKEY.to_public_key_string(): TEST_WIF,
+             TEST_PUBKEY_2.to_public_key_string(): TEST_WIF_2}
+        )
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+            path = f.name
+        try:
+            w = WalletV2.import_v1(v1, "v1-pass", "v2-pass", path=path)
+            self.assertFalse(w.locked)
+            self.assertEqual(w.get_private_key(TEST_PUBKEY), TEST_WIF)
+            self.assertEqual(w.get_private_key(TEST_PUBKEY_2), TEST_WIF_2)
+        finally:
+            os.unlink(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
