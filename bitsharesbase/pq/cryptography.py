@@ -1,0 +1,136 @@
+# -*- coding: utf-8 -*-
+"""pyca/cryptography (>= 46) backend for post-quantum primitives.
+
+ML-KEM-1024 and ML-DSA-87 are provided by cryptography's AWS-LC-based
+post-quantum releases. cryptography 51.x supports FIPS 203 / FIPS 204
+*seed-based* KeyGen via ``from_seed_bytes``, so keys can be derived
+deterministically from caller-supplied seeds (BSIP-138 brainkey derivation).
+
+Argon2id and HKDF-SHA-384 come from cryptography's KDF module; AES-256-GCM
+from its AEAD module.
+"""
+
+from __future__ import annotations
+
+from cryptography.hazmat.primitives.asymmetric import mldsa as _mldsa, mlkem as _mlkem
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM as _AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF as _HKDF
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id as _Argon2id
+from cryptography.hazmat.primitives import hashes as _hashes
+
+from .backend import AbstractPQBackend
+
+# Default Argon2id wallet KDF floor: >= 64 MiB memory, t=3, p=1.
+# memory_cost is expressed in KiB by cryptography; 64 MiB = 65536 KiB.
+ARGON2ID_MEMORY_COST = 65536
+ARGON2ID_TIME_COST = 3
+ARGON2ID_PARALLELISM = 1
+
+
+class CryptographyBackend(AbstractPQBackend):
+    """PQ backend backed by pyca/cryptography."""
+
+    name = "pyca/cryptography"
+
+    def __init__(self) -> None:
+        import cryptography
+
+        self._version = cryptography.__version__
+
+    @property
+    def version(self) -> str:
+        return self._version
+
+    # ---- ML-KEM-1024 -----------------------------------------------------
+
+    def mlkem_keypair(self, seed: bytes | None = None) -> tuple[bytes, bytes]:
+        """Generate an ML-KEM-1024 key pair.
+
+        If ``seed`` (64 bytes) is given, the key is derived deterministically
+        from it (FIPS 203). Otherwise OS randomness is used.
+        Returns ``(encapsulation_key, decapsulation_key)`` as raw bytes.
+        """
+        if seed is not None:
+            dk = _mlkem.MLKEM1024PrivateKey.from_seed_bytes(seed)
+        else:
+            dk = _mlkem.MLKEM1024PrivateKey.generate()
+        ek = dk.public_key()
+        return ek.public_bytes_raw(), dk.private_bytes_raw()
+
+    def mlkem_encapsulate(self, ek: bytes) -> tuple[bytes, bytes]:
+        public_key = _mlkem.MLKEM1024PublicKey.from_public_bytes(ek)
+        shared_secret, ciphertext = public_key.encapsulate()
+        return shared_secret, ciphertext
+
+    def mlkem_decapsulate(self, dk: bytes, ciphertext: bytes) -> bytes:
+        private_key = _mlkem.MLKEM1024PrivateKey.from_seed_bytes(dk)
+        return private_key.decapsulate(ciphertext)
+
+    # ---- ML-DSA-87 -------------------------------------------------------
+
+    def mldsa_keypair(self, seed: bytes | None = None) -> tuple[bytes, bytes]:
+        """Generate an ML-DSA-87 key pair.
+
+        If ``seed`` (32 bytes) is given, the key is derived deterministically
+        from it (FIPS 204). Otherwise OS randomness is used.
+        Returns ``(secret_key_seed, public_key)`` as raw bytes.
+        """
+        if seed is not None:
+            sk = _mldsa.MLDSA87PrivateKey.from_seed_bytes(seed)
+        else:
+            sk = _mldsa.MLDSA87PrivateKey.generate()
+        pk = sk.public_key()
+        return sk.private_bytes_raw(), pk.public_bytes_raw()
+
+    def mldsa_sign(self, sk: bytes, message: bytes, context: bytes = b"") -> bytes:
+        private_key = _mldsa.MLDSA87PrivateKey.from_seed_bytes(sk)
+        return private_key.sign(message, context)
+
+    def mldsa_verify(self, pk: bytes, message: bytes, signature: bytes, context: bytes = b"") -> bool:
+        public_key = _mldsa.MLDSA87PublicKey.from_public_bytes(pk)
+        try:
+            public_key.verify(signature, message, context)
+        except Exception:
+            return False
+        return True
+
+    # ---- AES-256-GCM -----------------------------------------------------
+
+    def aes_gcm_encrypt(self, key: bytes, nonce: bytes, plaintext: bytes) -> tuple[bytes, bytes]:
+        aesgcm = _AESGCM(key)
+        ct_and_tag = aesgcm.encrypt(nonce, plaintext, None)
+        # cryptography returns ciphertext || tag concatenated.
+        return ct_and_tag[:-16], ct_and_tag[-16:]
+
+    def aes_gcm_decrypt(self, key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes) -> bytes:
+        aesgcm = _AESGCM(key)
+        return aesgcm.decrypt(nonce, ciphertext + tag, None)
+
+    # ---- Key derivation --------------------------------------------------
+
+    def hkdf_sha384(self, ikm: bytes, salt: bytes, info: bytes, length: int) -> bytes:
+        hkdf = _HKDF(
+            algorithm=_hashes.SHA384(),
+            length=length,
+            salt=salt,
+            info=info,
+        )
+        return hkdf.derive(ikm)
+
+    def argon2id(
+        self,
+        password: bytes,
+        salt: bytes,
+        time_cost: int = ARGON2ID_TIME_COST,
+        memory_cost: int = ARGON2ID_MEMORY_COST,
+        parallelism: int = ARGON2ID_PARALLELISM,
+        length: int = 32,
+    ) -> bytes:
+        kdf = _Argon2id(
+            salt=salt,
+            length=length,
+            iterations=time_cost,
+            lanes=parallelism,
+            memory_cost=memory_cost,
+        )
+        return kdf.derive(password)
