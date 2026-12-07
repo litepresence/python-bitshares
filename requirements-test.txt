@@ -6,6 +6,9 @@ mock
 pytest-asyncio
 docker
 
+# Optional PQ backend for cross-validation testing (BITSHARES_PQ_BACKEND=liboqs)
+liboqs-python
+
 # Code style
 flake8
 # black
