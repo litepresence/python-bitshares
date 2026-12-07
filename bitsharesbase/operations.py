@@ -46,6 +46,7 @@ from .objects import (
     isArgsThisClass,
     AssertPredicate,
 )
+from .pq.variants import PublicKeyVariant
 from .operationids import operations
 
 
@@ -1217,6 +1218,72 @@ class Liquidity_pool_exchange(GrapheneObject):
                         ("pool", ObjectId(kwargs["pool"], "liquidity_pool")),
                         ("amount_to_sell", Asset(kwargs["amount_to_sell"])),
                         ("min_to_receive", Asset(kwargs["min_to_receive"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Account_migrate_pq(GrapheneObject):
+    """account_migrate_pq operation (BSIP-137 / WP-C2).
+
+    Atomically replaces an account's owner and active authorities with
+    post-quantum variant keys, proposal-compatible (submittable as a
+    proposed_op). Weights and thresholds are unchanged by the migration;
+    mixed classical/PQ authorities are valid during the transition.
+
+    new_owner_keys / new_active_keys are lists of ``[key, weight]`` pairs
+    where ``key`` is a ``PublicKeyVariant`` (or ``(type, data)``) and
+    ``weight`` defaults to 1. Serializes as a ``map(public_key_variant,
+    uint16)`` per authority.
+    """
+
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+
+            def _authority_keys(entries):
+                pairs = []
+                for entry in entries:
+                    if isinstance(entry, dict):
+                        key = entry["key"]
+                        weight = entry.get("weight", 1)
+                    elif isinstance(entry, (list, tuple)):
+                        if len(entry) == 1:
+                            key, weight = entry[0], 1
+                        else:
+                            key, weight = entry[0], entry[1]
+                    else:
+                        key, weight = entry, 1
+                    if not isinstance(key, PublicKeyVariant):
+                        key = PublicKeyVariant(key)
+                    pairs.append([key, Uint16(weight)])
+                return Map(pairs)
+
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("account", ObjectId(kwargs["account"], "account")),
+                        (
+                            "new_owner_threshold",
+                            Uint32(kwargs["new_owner_threshold"]),
+                        ),
+                        (
+                            "new_owner_keys",
+                            _authority_keys(kwargs["new_owner_keys"]),
+                        ),
+                        (
+                            "new_active_threshold",
+                            Uint32(kwargs["new_active_threshold"]),
+                        ),
+                        (
+                            "new_active_keys",
+                            _authority_keys(kwargs["new_active_keys"]),
+                        ),
                         ("extensions", Set([])),
                     ]
                 )

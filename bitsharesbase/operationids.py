@@ -65,6 +65,12 @@ ops = [
     "liquidity_pool_deposit",
     "liquidity_pool_withdraw",
     "liquidity_pool_exchange",
+    # account_migrate_pq migrates an account's authority to post-quantum keys
+    # (BSIP-137 / WP-C2). The core reservation is id 78; this list is a
+    # sequential subset so the id lands at the next free index here and is
+    # resolved dynamically via operations["account_migrate_pq"]. Align to 78
+    # when WP-C2 finalizes the core operation set.
+    "account_migrate_pq",
 ]
 operations = {o: ops.index(o) for o in ops}
 
