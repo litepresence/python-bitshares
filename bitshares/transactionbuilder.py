@@ -4,10 +4,12 @@ from graphenecommon.transactionbuilder import (
     ProposalBuilder as GrapheneProposalBuilder,
 )
 
-from bitsharesbase import operations, transactions
+from bitsharesbase import operations
 from bitsharesbase.account import PrivateKey, PublicKey
 from bitsharesbase.objects import Operation
 from bitsharesbase.signedtransactions import Signed_Transaction
+from bitsharesbase.operations import Account_migrate_pq
+from bitsharesbase.pq.variants import PublicKeyVariant, SignatureVariant
 
 from .amount import Amount
 from .asset import Asset
@@ -40,7 +42,19 @@ class ProposalBuilder(GrapheneProposalBuilder):
 @BlockchainInstance.inject
 class TransactionBuilder(GrapheneTransactionBuilder):
     """This class simplifies the creation of transactions by adding operations and
-    signers."""
+    signers.
+
+    Extends the graphene builder with post-quantum paths:
+
+    * ``add_pq_signature`` attaches an ML-DSA / SLH-DSA ``SignatureVariant``
+      (PQ signatures are not recoverable, so they are stored separately from
+      the legacy 65-byte secp256k1 signatures).
+    * ``add_account_migrate_pq_operation`` builds an account_migrate_pq
+      operation that atomically rotates an account's owner/active authorities
+      to PQ keys (proposal-compatible).
+    * ``add_signer`` accepts a ``PublicKeyVariant`` to record a PQ signer
+      whose signature is attached later via ``add_pq_signature``.
+    """
 
     def define_classes(self):
         self.account_class = Account
@@ -51,3 +65,96 @@ class TransactionBuilder(GrapheneTransactionBuilder):
         self.publickey_class = PublicKey
         self.signed_transaction_class = Signed_Transaction
         self.amount_class = Amount
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pq_signatures = []
+        self.pq_signers = []
+        self.signed = False
+
+    def clear(self):
+        super().clear()
+        self.pq_signatures = []
+        self.pq_signers = []
+        self.signed = False
+
+    # ---- PQ signature handling -------------------------------------------
+
+    def add_pq_signature(self, signature):
+        """Attach a post-quantum ``SignatureVariant`` to this transaction.
+
+        PQ signatures are stored separately from the legacy
+        ``signed_transaction.signatures`` (65-byte secp256k1) array because
+        the wire format for variant signatures lands with WP-C2.
+        """
+        if not isinstance(signature, SignatureVariant):
+            raise TypeError("add_pq_signature requires a SignatureVariant")
+        if self.signed:
+            raise RuntimeError("cannot add PQ signature after signing")
+        self.pq_signatures.append(signature)
+        return self
+
+    def add_signer(self, account, permission="active"):
+        """Register a signer for the transaction.
+
+        A ``PublicKeyVariant`` (post-quantum key) is recorded as a PQ signer
+        intent; the actual PQ signature is attached later via
+        ``add_pq_signature``. Any other value (account name, WIF, legacy
+        public key) is handled by the graphene builder as usual.
+        """
+        if isinstance(account, PublicKeyVariant):
+            self.pq_signers.append(account)
+            return self
+        return super().add_signer(account, permission)
+
+    # ---- account_migrate_pq ----------------------------------------------
+
+    @staticmethod
+    def _norm_pq_key(key):
+        """Normalize a PQ key input to a PublicKeyVariant.
+
+        Accepts a PublicKeyVariant, a base58 string (BTSMLD/BTSKEM/legacy),
+        or a ``(type, data)`` pair.
+        """
+        if isinstance(key, PublicKeyVariant):
+            return key
+        if isinstance(key, str):
+            return PublicKeyVariant.from_public_key_string(key)
+        if isinstance(key, (tuple, list)) and len(key) == 2:
+            return PublicKeyVariant(key)
+        raise ValueError("PQ key must be a PublicKeyVariant, base58 string, or (type, data)")
+
+    def add_account_migrate_pq_operation(self, account, options=None):
+        """Build and append an account_migrate_pq operation.
+
+        :param str account: account id or name (1.2.x)
+        :param dict options: ``{new_owner_threshold, new_owner_keys,
+          new_active_threshold, new_active_keys, fee?}``. Each of
+          ``new_owner_keys`` / ``new_active_keys`` is a list of PQ keys
+          (PublicKeyVariant, base58 string, or (type, data)); weight defaults
+          to 1 per key.
+        """
+        options = options or {}
+
+        def _key_list(keys):
+            out = []
+            for key in keys or []:
+                out.append([self._norm_pq_key(key), 1])
+            return out
+
+        op = Account_migrate_pq(
+            {
+                "fee": options.get("fee", {"amount": 0, "asset_id": "1.3.0"}),
+                "account": account,
+                "new_owner_threshold": options.get("new_owner_threshold", 1),
+                "new_owner_keys": _key_list(options.get("new_owner_keys")),
+                "new_active_threshold": options.get("new_active_threshold", 1),
+                "new_active_keys": _key_list(options.get("new_active_keys")),
+                "extensions": [],
+            }
+        )
+        # Append the operation instance; the graphene serializer derives the
+        # operation id from the class name (account_migrate_pq) at wire time.
+        self.appendOps([op])
+        self.signed = False
+        return self
