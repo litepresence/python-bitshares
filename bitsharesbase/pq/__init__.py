@@ -12,12 +12,22 @@ testing and cross-validation.
 """
 
 from .backend import AbstractPQBackend, BackendUnavailable
+from .dexbot_adapter import PqMemoAdapter, make_pq_memo_adapter
 from .registry import (
     get_backend,
     set_backend,
     reset_backend,
     BACKEND_CRYPTOGRAPHY,
     BACKEND_LIBOQS,
+)
+from .registry_client import (
+    RegistryClient,
+    RegistryClientError,
+    compute_fingerprint,
+    decode_registry_entry,
+    encode_registry_custom_op_data,
+    encode_registry_entry,
+    parse_registry_data,
 )
 
 __all__ = [
@@ -28,4 +38,13 @@ __all__ = [
     "reset_backend",
     "BACKEND_CRYPTOGRAPHY",
     "BACKEND_LIBOQS",
+    "RegistryClient",
+    "RegistryClientError",
+    "compute_fingerprint",
+    "decode_registry_entry",
+    "encode_registry_custom_op_data",
+    "encode_registry_entry",
+    "parse_registry_data",
+    "PqMemoAdapter",
+    "make_pq_memo_adapter",
 ]
