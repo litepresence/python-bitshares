@@ -12,7 +12,23 @@ testing and cross-validation.
 """
 
 from .backend import AbstractPQBackend, BackendUnavailable
+from .custodian import (
+    HSMSigningGuide,
+    PQCustodyKeys,
+    PQCustodyManager,
+)
 from .dexbot_adapter import PqMemoAdapter, make_pq_memo_adapter
+from .exchange_conformance import (
+    ConformanceResult,
+    ConformanceSuite,
+    ExchangeConformanceRunner,
+)
+from .exchange_parsers import (
+    DepositParser,
+    ParsedDeposit,
+    WithdrawalBuilder,
+    WithdrawalRequest,
+)
 from .registry import (
     get_backend,
     set_backend,
@@ -47,4 +63,14 @@ __all__ = [
     "parse_registry_data",
     "PqMemoAdapter",
     "make_pq_memo_adapter",
+    "PQCustodyKeys",
+    "PQCustodyManager",
+    "HSMSigningGuide",
+    "DepositParser",
+    "ParsedDeposit",
+    "WithdrawalBuilder",
+    "WithdrawalRequest",
+    "ConformanceResult",
+    "ConformanceSuite",
+    "ExchangeConformanceRunner",
 ]
