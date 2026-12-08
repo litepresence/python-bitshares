@@ -34,6 +34,26 @@ from .registry import get_backend
 
 WALLET_VERSION = 2
 
+# Minimum passphrase length for wallet v2. Shorter passphrases are rejected
+# with WalletV2Error to prevent weak passphrase brute-force attacks.
+MIN_PASSPHRASE_LEN = 8
+
+def validate_passphrase(passphrase: str) -> None:
+    """Reject passphrases that are too weak.
+
+    Raises WalletV2Error if the passphrase is shorter than MIN_PASSPHRASE_LEN
+    characters or contains no character variety (all same character).
+    """
+    if len(passphrase) < MIN_PASSPHRASE_LEN:
+        raise WalletV2Error(
+            "passphrase too short: minimum %d characters required"
+            % MIN_PASSPHRASE_LEN
+        )
+    if len(set(passphrase)) == 1:
+        raise WalletV2Error(
+            "passphrase too weak: all characters are identical"
+        )
+
 
 class WalletV2Error(Exception):
     """Raised on wallet v2 create/load/unlock failure."""
@@ -69,6 +89,7 @@ class WalletV2:
         """Create a new wallet v2, derive the master key, and (if ``path`` is
         given) write the encrypted file. The wallet is unlocked in memory."""
         self = cls(backend=backend)
+        validate_passphrase(passphrase)
         self._salt = new_salt()
         self._kdf_params = params or Argon2idParams()
         kek = derive_wallet_key(
@@ -91,6 +112,7 @@ class WalletV2:
         """Unlock the wallet by deriving the KEK and decrypting the master key."""
         if self._master_ct is None:
             raise WalletV2Error("wallet has no master key")
+        validate_passphrase(passphrase)
         try:
             kek = derive_wallet_key(
                 passphrase, self._salt, params=self._kdf_params, backend=self.be
