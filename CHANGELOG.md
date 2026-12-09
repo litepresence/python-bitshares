@@ -3,6 +3,17 @@ Note: version releases in the 0.x.y range may introduce breaking changes.
 
 <!--next-version-placeholder-->
 
+## v0.8.0 (2026-12-09)
+### Post-Quantum (BTS-PQ-1)
+* Add ML-DSA-87 / ML-KEM-1024 PQ crypto backend (WP-P0)
+* Add PQ variant key and signature serialization (WP-P1)
+* Add PQ memo format with ML-KEM-1024 + AES-256-GCM (WP-P2)
+* Add PQ registry client and exchange/custodian SDK (WP-P2, WP-P3)
+* Add wallet v2 with Argon2id + AES-256-GCM (WP-P1)
+* Add brainkey PQ derivation with tiered Argon2id (WP-P1)
+* Add cross-language KDF test vectors (WP-P1)
+* Add PQ CLI commands and conformance tests (WP-P2)
+
 ## v0.7.1 (2022-05-13)
 ### Fix
 * Unitests now working ([`77716a6`](https://github.com/bitshares/python-bitshares/commit/77716a6dc7547a9e73577ce18b587388fd4e9ee5))

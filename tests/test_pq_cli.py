@@ -99,10 +99,10 @@ class TestCLIMigrate(unittest.TestCase):
         out = json.loads(buf.getvalue())
         self.assertEqual(out["operation"], "account_migrate_pq")
         self.assertEqual(out["account"], "1.2.123")
-        self.assertEqual(out["op"][0], 64)  # account_migrate_pq id
+        self.assertEqual(out["op"][0], 79)  # account_migrate_pq id (core tag 79)
         self.assertIn("wire_hex", out)
-        # wire starts with varint(64) = 0x40
-        self.assertTrue(out["wire_hex"].startswith("40"))
+        # wire starts with varint(79) = 0x4f
+        self.assertTrue(out["wire_hex"].startswith("4f"))
 
 
 class TestCLIPQMemo(unittest.TestCase):
