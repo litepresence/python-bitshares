@@ -34,6 +34,7 @@ from .objects import (
     Asset,
     AssetOptions,
     BitAssetOptions,
+    Blind_input,
     CallOrderExtension,
     GrapheneObject,
     Memo,
@@ -46,7 +47,6 @@ from .objects import (
     isArgsThisClass,
     AssertPredicate,
 )
-from .pq.variants import PublicKeyVariant
 from .operationids import operations
 
 
@@ -1232,36 +1232,20 @@ class Account_migrate_pq(GrapheneObject):
     proposed_op). Weights and thresholds are unchanged by the migration;
     mixed classical/PQ authorities are valid during the transition.
 
-    new_owner_keys / new_active_keys are lists of ``[key, weight]`` pairs
-    where ``key`` is a ``PublicKeyVariant`` (or ``(type, data)``) and
-    ``weight`` defaults to 1. Serializes as a ``map(public_key_variant,
-    uint16)`` per authority.
+    owner / active are optional authority objects (may contain PQ key
+    variants). new_memo_key is an optional PublicKeyVariant.
+    migrate_address_auths is a bool that, when true, migrates address
+    authorities to key_auths derived from the replacement keys.
     """
 
     def __init__(self, *args, **kwargs):
+        from .pq.variants import PublicKeyVariant
+
         if isArgsThisClass(self, args):
             self.data = args[0].data
         else:
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
-
-            def _authority_keys(entries):
-                pairs = []
-                for entry in entries:
-                    if isinstance(entry, dict):
-                        key = entry["key"]
-                        weight = entry.get("weight", 1)
-                    elif isinstance(entry, (list, tuple)):
-                        if len(entry) == 1:
-                            key, weight = entry[0], 1
-                        else:
-                            key, weight = entry[0], entry[1]
-                    else:
-                        key, weight = entry, 1
-                    if not isinstance(key, PublicKeyVariant):
-                        key = PublicKeyVariant(key)
-                    pairs.append([key, Uint16(weight)])
-                return Map(pairs)
 
             super().__init__(
                 OrderedDict(
@@ -1269,20 +1253,69 @@ class Account_migrate_pq(GrapheneObject):
                         ("fee", Asset(kwargs["fee"])),
                         ("account", ObjectId(kwargs["account"], "account")),
                         (
-                            "new_owner_threshold",
-                            Uint32(kwargs["new_owner_threshold"]),
+                            "owner",
+                            Optional(Permission(kwargs["owner"])) if kwargs.get("owner") else Optional(None),
                         ),
                         (
-                            "new_owner_keys",
-                            _authority_keys(kwargs["new_owner_keys"]),
+                            "active",
+                            Optional(Permission(kwargs["active"])) if kwargs.get("active") else Optional(None),
                         ),
                         (
-                            "new_active_threshold",
-                            Uint32(kwargs["new_active_threshold"]),
+                            "new_memo_key",
+                            Optional(PublicKeyVariant(kwargs["new_memo_key"])) if kwargs.get("new_memo_key") else Optional(None),
                         ),
                         (
-                            "new_active_keys",
-                            _authority_keys(kwargs["new_active_keys"]),
+                            "migrate_address_auths",
+                            Bool(kwargs.get("migrate_address_auths", False)),
+                        ),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Unblind_to_pq_account_operation(GrapheneObject):
+    """unblind_to_pq_account_operation (BSIP-141 / WP-C2).
+
+    Converts a blinded balance to a regular account balance during the PQ
+    migration exit window. Allows users to move quantum-vulnerable blinded
+    funds to post-quantum authorities before the legacy sunset.
+    """
+
+    def __init__(self, *args, **kwargs):
+        from .pq.variants import PublicKeyVariant
+
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+
+            def _blind_inputs(entries):
+                pairs = []
+                for entry in entries:
+                    if isinstance(entry, dict):
+                        pairs.append(Blind_input(entry))
+                    elif isinstance(entry, Blind_input):
+                        pairs.append(entry)
+                    else:
+                        raise ValueError("Invalid blind_input entry")
+                return Array(pairs)
+
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("amount", Asset(kwargs["amount"])),
+                        ("inputs", _blind_inputs(kwargs["inputs"])),
+                        ("to", ObjectId(kwargs["to"], "account")),
+                        (
+                            "pq_memo_key",
+                            Optional(PublicKeyVariant, kwargs["pq_memo_key"]),
+                        ),
+                        (
+                            "blinding_factor",
+                            Bytes(kwargs["blinding_factor"]),
                         ),
                         ("extensions", Set([])),
                     ]

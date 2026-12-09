@@ -128,28 +128,22 @@ class TransactionBuilder(GrapheneTransactionBuilder):
         """Build and append an account_migrate_pq operation.
 
         :param str account: account id or name (1.2.x)
-        :param dict options: ``{new_owner_threshold, new_owner_keys,
-          new_active_threshold, new_active_keys, fee?}``. Each of
-          ``new_owner_keys`` / ``new_active_keys`` is a list of PQ keys
-          (PublicKeyVariant, base58 string, or (type, data)); weight defaults
-          to 1 per key.
+        :param dict options: ``{owner?, active?, new_memo_key?,
+          migrate_address_auths?, fee?}``. ``owner`` / ``active`` are optional
+          authority dicts with ``weight_threshold``, ``account_auths``,
+          ``key_auths``. ``new_memo_key`` is a PQ public key variant.
+          ``migrate_address_auths`` is a bool (default False).
         """
         options = options or {}
-
-        def _key_list(keys):
-            out = []
-            for key in keys or []:
-                out.append([self._norm_pq_key(key), 1])
-            return out
 
         op = Account_migrate_pq(
             {
                 "fee": options.get("fee", {"amount": 0, "asset_id": "1.3.0"}),
                 "account": account,
-                "new_owner_threshold": options.get("new_owner_threshold", 1),
-                "new_owner_keys": _key_list(options.get("new_owner_keys")),
-                "new_active_threshold": options.get("new_active_threshold", 1),
-                "new_active_keys": _key_list(options.get("new_active_keys")),
+                "owner": options.get("owner"),
+                "active": options.get("active"),
+                "new_memo_key": options.get("new_memo_key"),
+                "migrate_address_auths": options.get("migrate_address_auths", False),
                 "extensions": [],
             }
         )

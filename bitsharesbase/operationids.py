@@ -65,14 +65,21 @@ ops = [
     "liquidity_pool_deposit",
     "liquidity_pool_withdraw",
     "liquidity_pool_exchange",
+    # unblind_to_pq_account_operation converts a blinded balance to a regular
+    # account balance during the PQ migration exit window (BSIP-141 / WP-C2).
+    # Core reservation is id 78.
+    # Credit deal update and limit order update are tags 76 and 77 in core.
+    "credit_deal_update",
+    "limit_order_update",
+    "unblind_to_pq_account_operation",
     # account_migrate_pq migrates an account's authority to post-quantum keys
-    # (BSIP-137 / WP-C2). The core reservation is id 78; this list is a
-    # sequential subset so the id lands at the next free index here and is
-    # resolved dynamically via operations["account_migrate_pq"]. Align to 78
-    # when WP-C2 finalizes the core operation set.
+    # (BSIP-137 / WP-C2). Core reservation is id 79.
     "account_migrate_pq",
 ]
 operations = {o: ops.index(o) for o in ops}
+# Override PQ operation indices to match core tag numbers (78 and 79)
+operations["unblind_to_pq_account_operation"] = 78
+operations["account_migrate_pq"] = 79
 
 
 def getOperationNameForId(i):

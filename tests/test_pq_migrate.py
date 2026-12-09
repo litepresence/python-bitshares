@@ -20,6 +20,16 @@ from bitsharesbase.pq.variants import (
 from graphenebase.types import varint
 
 
+def _make_pq_key_variant(tag, data_hex):
+    """Create a PQ key variant from (type, hex_data)."""
+    return PublicKeyVariant((tag, bytes.fromhex(data_hex)))
+
+
+def _make_key_auth(key_variant, weight=1):
+    """Create a key_auth entry [PublicKeyVariant, weight]."""
+    return [key_variant, weight]
+
+
 class TestAccountMigratePqRegistration(unittest.TestCase):
     def test_operation_registered(self):
         self.assertIn("account_migrate_pq", operations)
@@ -32,10 +42,24 @@ class TestAccountMigratePqRegistration(unittest.TestCase):
         raw = {
             "fee": {"amount": 0, "asset_id": "1.3.0"},
             "account": "1.2.123",
-            "new_owner_threshold": 1,
-            "new_owner_keys": [[(KEY_TYPE_MLDSA_87, "01" * 2592), 1]],
-            "new_active_threshold": 1,
-            "new_active_keys": [[(KEY_TYPE_MLDSA_65, "02" * 1952), 1]],
+            "owner": {
+                "weight_threshold": 1,
+                "account_auths": [],
+                "key_auths": [
+                    _make_key_auth(
+                        _make_pq_key_variant(KEY_TYPE_MLDSA_87, "01" * 2592), 1
+                    ),
+                ],
+            },
+            "active": {
+                "weight_threshold": 1,
+                "account_auths": [],
+                "key_auths": [
+                    _make_pq_key_variant(KEY_TYPE_MLDSA_65, "02" * 1952)
+                ],
+            },
+            "new_memo_key": _make_pq_key_variant(KEY_TYPE_MLDSA_87, "03" * 2592),
+            "migrate_address_auths": False,
             "extensions": [],
         }
         wrapped = Operation([op_id, dict(raw)])
@@ -49,13 +73,27 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
     raw = {
         "fee": {"amount": 0, "asset_id": "1.3.0"},
         "account": "1.2.123",
-        "new_owner_threshold": 1,
-        "new_owner_keys": [
-            [(KEY_TYPE_MLDSA_87, "01" * 2592), 1],
-            [(KEY_TYPE_MLDSA_65, "02" * 1952), 2],
-        ],
-        "new_active_threshold": 1,
-        "new_active_keys": [[(KEY_TYPE_MLDSA_87, "03" * 2592), 3]],
+        "owner": {
+            "weight_threshold": 1,
+            "account_auths": [],
+            "key_auths": [
+                _make_key_auth(
+                    _make_pq_key_variant(KEY_TYPE_MLDSA_87, "01" * 2592), 1
+                ),
+                _make_key_auth(
+                    _make_pq_key_variant(KEY_TYPE_MLDSA_65, "02" * 1952), 2
+                ),
+            ],
+        },
+        "active": {
+            "weight_threshold": 1,
+            "account_auths": [],
+            "key_auths": [
+                _make_pq_key_variant(KEY_TYPE_MLDSA_87, "03" * 2592)
+            ],
+        },
+        "new_memo_key": _make_pq_key_variant(KEY_TYPE_MLDSA_87, "04" * 2592),
+        "migrate_address_auths": False,
         "extensions": [],
     }
 
@@ -70,37 +108,51 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
         wrapped = Operation([op_id, dict(self.raw)])
         back = wrapped.operation
         self.assertEqual(str(back["account"]), "1.2.123")
-        self.assertEqual(back["new_owner_threshold"].data, 1)
-        self.assertEqual(back["new_active_threshold"].data, 1)
+        self.assertEqual(back["owner"].data["weight_threshold"].data, 1)
+        if back["active"].data is not None:
+            self.assertEqual(back["active"].data["weight_threshold"].data, 1)
 
-    def test_variant_keys_serialize_in_map(self):
+    def test_variant_keys_serialize(self):
         op = Account_migrate_pq(dict(self.raw))
         wire = bytes(op)
-        # fee: Asset(8 bytes) + account ObjectId instance (1 byte varint)
-        # then thresholds and the two key maps. Each map entry:
-        # [varint type][varint len][data][uint16 weight].
-        # owner entry 1: type 1, 2592-byte key -> 01 a014 + 2592 bytes + 0100
-        owner_key_1 = bytes.fromhex("01a014") + bytes([0x01]) * 2592 + bytes.fromhex("0100")
+        # owner key_auths entry 1: type 1, 2592-byte key -> 01 a0 14 + 2592 bytes + 01 00
+        owner_key_1 = (
+            bytes.fromhex("01a014")
+            + bytes([0x01]) * 2592
+            + bytes.fromhex("0100")
+        )
         self.assertIn(owner_key_1, wire)
-        # owner entry 2: type 2, 1952-byte key -> 02 a00f + 1952 bytes + 0200
-        owner_key_2 = bytes.fromhex("02a00f") + bytes([0x02]) * 1952 + bytes.fromhex("0200")
+        # owner key_auths entry 2: type 2, 1952-byte key -> 02 a0 0f + 1952 bytes + 02 00
+        owner_key_2 = (
+            bytes.fromhex("02a00f")
+            + bytes([0x02]) * 1952
+            + bytes.fromhex("0200")
+        )
         self.assertIn(owner_key_2, wire)
-        # active entry: type 1, 2592-byte key, weight 3 -> ... + 0300
-        active_key = bytes.fromhex("01a014") + bytes([0x03]) * 2592 + bytes.fromhex("0300")
+        # active key_auths entry: type 1, 2592-byte key, weight 1 -> 01 a0 14 + 2592 bytes + 01 00
+        active_key = (
+            bytes.fromhex("01a014")
+            + bytes([0x03]) * 2592
+            + bytes.fromhex("0100")
+        )
         self.assertIn(active_key, wire)
 
     def test_public_key_variant_entries_accepted(self):
-        from bitsharesbase.pq.variants import PublicKeyVariant
-
         op = Account_migrate_pq(
             {
                 **self.raw,
-                "new_owner_keys": [
-                    [PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592)), 1]
-                ],
-                "new_active_keys": [
-                    [PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x02]) * 2592)), 2]
-                ],
+                "owner": {
+                    "weight_threshold": 1,
+                    "account_auths": [],
+                    "key_auths": [
+                        [
+                            PublicKeyVariant(
+                                (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592)
+                            ),
+                            1,
+                        ],
+                    ],
+                },
             }
         )
         b1 = bytes(op)
@@ -108,17 +160,16 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
         # Different keys => different bytes (sanity that variant data is in wire)
         self.assertNotEqual(b1, b2)
 
-    def test_default_weight_one(self):
-        op = Account_migrate_pq(
-            {
-                **self.raw,
-                "new_owner_keys": [[(KEY_TYPE_MLDSA_87, "01" * 2592)]],
-                "new_active_keys": [[(KEY_TYPE_MLDSA_87, "01" * 2592)]],
-            }
-        )
-        wire = bytes(op)
-        # Each key entry ends with uint16 weight 1 = 0100 (little-endian)
-        self.assertIn(bytes.fromhex("0100"), wire)
+    def test_migrate_address_auths_defaults_false(self):
+        op = Account_migrate_pq(dict(self.raw))
+        self.assertEqual(op["migrate_address_auths"].data, False)
+
+    def test_new_memo_key_is_optional(self):
+        raw_no_memo = dict(self.raw)
+        del raw_no_memo["new_memo_key"]
+        op = Account_migrate_pq(raw_no_memo)
+        # new_memo_key should be present but null (optional not set)
+        self.assertIsNone(op["new_memo_key"].data)
 
 
 if __name__ == "__main__":

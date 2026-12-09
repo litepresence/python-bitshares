@@ -61,22 +61,29 @@ class TestTransactionBuilderPQ(unittest.TestCase):
         tb.add_account_migrate_pq_operation(
             "1.2.123",
             {
-                "new_owner_threshold": 1,
-                "new_owner_keys": [
-                    PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592))
-                ],
-                "new_active_threshold": 1,
-                "new_active_keys": [
-                    PublicKeyVariant((KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952))
-                ],
+                "owner": {
+                    "weight_threshold": 1,
+                    "account_auths": [],
+                    "key_auths": [
+                        [PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592)), 1]
+                    ],
+                },
+                "active": {
+                    "weight_threshold": 1,
+                    "account_auths": [],
+                    "key_auths": [
+                        [PublicKeyVariant((KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952)), 1]
+                    ],
+                },
+                "new_memo_key": PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x03]) * 2592)),
+                "migrate_address_auths": False,
             },
         )
         self.assertEqual(len(tb.ops), 1)
         op = tb.ops[0]
         self.assertEqual(op.__class__.__name__, "Account_migrate_pq")
-        self.assertEqual(operations[op.__class__.__name__.lower()], 64)
+        self.assertEqual(operations[op.__class__.__name__.lower()], 79)
         self.assertEqual(str(op["account"]), "1.2.123")
-        self.assertEqual(op["new_owner_threshold"].data, 1)
 
     def test_clear_resets_pq_state(self):
         tb = self._builder()

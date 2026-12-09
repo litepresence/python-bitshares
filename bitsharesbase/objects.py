@@ -120,6 +120,8 @@ class PriceFeed(GrapheneObject):
 
 class Permission(GrapheneObject):
     def __init__(self, *args, **kwargs):
+        from .pq.variants import PublicKeyVariant
+
         if isArgsThisClass(self, args):
             self.data = args[0].data
         else:
@@ -127,23 +129,30 @@ class Permission(GrapheneObject):
 
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
-            kwargs["key_auths"] = sorted(
-                kwargs["key_auths"],
-                key=lambda x: PublicKey(x[0], prefix=prefix),
-                reverse=False,
-            )
+            kwargs["key_auths"] = list(kwargs["key_auths"])
             accountAuths = Map(
                 [
                     [ObjectId(e[0], "account"), Uint16(e[1])]
                     for e in kwargs["account_auths"]
                 ]
             )
-            keyAuths = Map(
-                [
-                    [PublicKey(e[0], prefix=prefix), Uint16(e[1])]
-                    for e in kwargs["key_auths"]
-                ]
-            )
+            key_auth_entries = []
+            for e in kwargs["key_auths"]:
+                if isinstance(e, PublicKeyVariant):
+                    # e IS the key, weight defaults to 1
+                    key = e
+                    weight = Uint16(1)
+                elif isinstance(e, (tuple, list)):
+                    key = e[0]
+                    weight = Uint16(e[1] if len(e) > 1 else 1)
+                else:
+                    key = PublicKeyVariant(e)
+                    weight = Uint16(1)
+                # Ensure key is a PublicKeyVariant
+                if not isinstance(key, PublicKeyVariant):
+                    key = PublicKeyVariant(key)
+                key_auth_entries.append([key, weight])
+            keyAuths = Map(key_auth_entries)
             super().__init__(
                 OrderedDict(
                     [
@@ -347,6 +356,24 @@ class SpecialAuthority(Static_variant):
         else:
             raise Exception("Unknown SpecialAuthority")
         super().__init__(data, id)
+
+
+class Blind_input(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("commitment", Bytes(kwargs["commitment"])),
+                        ("owner", Permission(kwargs["owner"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
 
 
 class Extension(Array):
