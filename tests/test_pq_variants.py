@@ -19,7 +19,6 @@ from bitsharesbase.pq.variants import (
     KEY_TYPE_MLDSA_87,
     KEY_TYPE_SHA256_COMMITMENT,
     KEY_TYPE_SLH_DSA,
-    KEY_TYPE_LEGACY_SECP256K1,
     PublicKeyVariant,
     SignatureVariant,
 )
@@ -28,52 +27,51 @@ from bitsharesbase.pq.variants import (
 class TestPublicKeyVariantWire(unittest.TestCase):
     """Golden wire bytes: [varint type][varint length][raw data]."""
 
-    def test_legacy_secp256k1_type_0_golden(self):
+    def test_mldsa87_type_0_golden(self):
         data = bytes.fromhex("02" * 33)
-        pk = PublicKeyVariant((KEY_TYPE_LEGACY_SECP256K1, data))
+        pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, data))
         # varint(0) = 00, varint(33) = 21
         self.assertEqual(pk.to_hex(), "0021" + data.hex())
         self.assertEqual(len(pk.to_buffer()), 1 + 1 + 33)
 
-    def test_sha256_commitment_type_4_golden(self):
+    def test_sha256_commitment_type_3_golden(self):
         data = bytes.fromhex("06" * 32)
         pk = PublicKeyVariant((KEY_TYPE_SHA256_COMMITMENT, data))
-        # varint(4) = 04, varint(32) = 20
-        self.assertEqual(pk.to_hex(), "0420" + data.hex())
+        # varint(3) = 03, varint(32) = 20
+        self.assertEqual(pk.to_hex(), "0320" + data.hex())
         back = PublicKeyVariant.from_buffer(pk.to_buffer())
         self.assertEqual(back.to_hex(), pk.to_hex())
 
-    def test_mldsa87_type_1_golden(self):
+    def test_mldsa87_tag_zero_golden(self):
         data = bytes([0x03]) * 2592
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, data))
         hex_ = pk.to_hex()
-        self.assertEqual(hex_[0:2], "01")
+        self.assertEqual(hex_[0:2], "00")
         self.assertEqual(hex_[2:6], "a014")  # varint(2592) = a0 14
         self.assertEqual(len(hex_), 2 + 4 + len(data) * 2)
         self.assertEqual(hex_[6:], data.hex())
 
-    def test_mldsa65_type_2_golden(self):
+    def test_mldsa65_type_1_golden(self):
         data = bytes([0x04]) * 1952
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_65, data))
         hex_ = pk.to_hex()
-        self.assertEqual(hex_[0:2], "02")
+        self.assertEqual(hex_[0:2], "01")
         self.assertEqual(hex_[2:6], "a00f")  # varint(1952) = a0 0f
         self.assertEqual(len(hex_), 2 + 4 + len(data) * 2)
         self.assertEqual(hex_[6:], data.hex())
 
-    def test_mldsa87_signature_type_1_golden(self):
+    def test_mldsa87_signature_type_0_golden(self):
         data = bytes([0x08]) * 4627
         sig = SignatureVariant((KEY_TYPE_MLDSA_87, data))
         hex_ = sig.to_hex()
-        self.assertEqual(hex_[0:2], "01")
+        self.assertEqual(hex_[0:2], "00")
         self.assertEqual(hex_[2:6], "9324")  # varint(4627) = 93 24
         self.assertEqual(len(hex_), 2 + 4 + len(data) * 2)
         self.assertEqual(hex_[6:], data.hex())
         self.assertEqual(len(sig.to_buffer()), 4630)
 
-    def test_all_five_key_types_round_trip(self):
+    def test_all_four_key_types_round_trip(self):
         cases = [
-            (KEY_TYPE_LEGACY_SECP256K1, bytes.fromhex("02" * 33)),
             (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592),
             (KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952),
             (KEY_TYPE_SLH_DSA, bytes([0x05]) * 64),
@@ -88,7 +86,6 @@ class TestPublicKeyVariantWire(unittest.TestCase):
 
     def test_from_buffer_round_trip(self):
         cases = [
-            (KEY_TYPE_LEGACY_SECP256K1, bytes.fromhex("ff" * 33)),
             (KEY_TYPE_MLDSA_87, bytes([0x02]) * 2592),
             (KEY_TYPE_MLDSA_65, bytes([0x03]) * 1952),
             (KEY_TYPE_SLH_DSA, bytes([0x04]) * 64),
@@ -118,6 +115,62 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         self.assertEqual(back.data, data)
         self.assertEqual(s, back.to_public_key_string())
 
+    def test_mldsa65_base58_round_trip(self):
+        data = bytes([0x02]) * 1952
+        pk = PublicKeyVariant((KEY_TYPE_MLDSA_65, data))
+        s = pk.to_public_key_string()
+        self.assertEqual(s[:8], "BTSMLD65")
+        back = PublicKeyVariant.from_public_key_string(s)
+        self.assertEqual(back.type, KEY_TYPE_MLDSA_65)
+        self.assertEqual(back.data, data)
+        self.assertEqual(s, back.to_public_key_string())
+
+    def test_slh_dsa_base58_round_trip(self):
+        data = bytes([0x05]) * 64
+        pk = PublicKeyVariant((KEY_TYPE_SLH_DSA, data))
+        s = pk.to_public_key_string()
+        self.assertEqual(s[:6], "BTSLHS")
+        back = PublicKeyVariant.from_public_key_string(s)
+        self.assertEqual(back.type, KEY_TYPE_SLH_DSA)
+        self.assertEqual(back.data, data)
+        self.assertEqual(s, back.to_public_key_string())
+
+    def test_sha256_commitment_base58_round_trip(self):
+        data = bytes.fromhex("06" * 32)
+        pk = PublicKeyVariant((KEY_TYPE_SHA256_COMMITMENT, data))
+        s = pk.to_public_key_string()
+        self.assertEqual(s[:6], "BTSCOM")
+        back = PublicKeyVariant.from_public_key_string(s)
+        self.assertEqual(back.type, KEY_TYPE_SHA256_COMMITMENT)
+        self.assertEqual(back.data, data)
+        self.assertEqual(s, back.to_public_key_string())
+
+    def test_btsmld65_prefix_not_confused_with_btsmld(self):
+        # The bug fixed by FIXME-ses-20261211-000103: a BTSMLD65-encoded
+        # ML-DSA-65 key must not be decoded as ML-DSA-87 (tag 1).
+        data = bytes([0x02]) * 1952
+        pk = PublicKeyVariant((KEY_TYPE_MLDSA_65, data))
+        s = pk.to_public_key_string()
+        back = PublicKeyVariant.from_public_key_string(s)
+        self.assertEqual(back.type, KEY_TYPE_MLDSA_65, "BTSMLD65 must decode as ML-DSA-65, not ML-DSA-87")
+        self.assertNotEqual(back.type, KEY_TYPE_MLDSA_87)
+
+    def test_all_pq_types_base58_round_trip(self):
+        cases = [
+            (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592, "BTSMLD"),
+            (KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952, "BTSMLD65"),
+            (KEY_TYPE_SLH_DSA, bytes([0x05]) * 64, "BTSLHS"),
+            (KEY_TYPE_SHA256_COMMITMENT, bytes.fromhex("06" * 32), "BTSCOM"),
+        ]
+        for type_id, data, expected_prefix in cases:
+            pk = PublicKeyVariant((type_id, data))
+            s = pk.to_public_key_string()
+            self.assertTrue(s.startswith(expected_prefix), s)
+            back = PublicKeyVariant.from_public_key_string(s)
+            self.assertEqual(back.type, type_id)
+            self.assertEqual(back.data, data)
+            self.assertEqual(s, back.to_public_key_string())
+
     def test_kem_base58_uses_sha384(self):
         kem = PublicKeyVariant.from_kem_public_key(bytes([0x07]) * 1568)
         s = kem.to_kem_string()
@@ -125,15 +178,6 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         back = PublicKeyVariant.from_kem_string(s)
         self.assertEqual(back.data, kem.data)
         self.assertEqual(s, back.to_kem_string())
-
-    def test_legacy_base58_uses_ripemd160(self):
-        data = bytes.fromhex("cc" * 33)
-        pk = PublicKeyVariant((KEY_TYPE_LEGACY_SECP256K1, data))
-        s = pk.to_public_key_string()
-        back = PublicKeyVariant.from_public_key_string(s)
-        self.assertEqual(back.type, KEY_TYPE_LEGACY_SECP256K1)
-        self.assertEqual(back.data, data)
-        self.assertEqual(s, back.to_public_key_string())
 
     def test_wrong_checksum_rejected(self):
         data = bytes([0x01]) * 2592
@@ -157,16 +201,11 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         self.assertEqual(kem.to_kem_string()[:6], "BTSKEM")
 
     def test_is_pq(self):
-        self.assertFalse(
-            PublicKeyVariant((KEY_TYPE_LEGACY_SECP256K1, b"\x00" * 33)).is_pq()
-        )
         self.assertTrue(PublicKeyVariant((KEY_TYPE_MLDSA_87, b"\x00" * 2592)).is_pq())
-        self.assertFalse(
-            SignatureVariant((KEY_TYPE_LEGACY_SECP256K1, b"\x00" * 65)).is_pq()
-        )
-        self.assertTrue(
-            SignatureVariant((KEY_TYPE_MLDSA_87, b"\x00" * 4627)).is_pq()
-        )
+        self.assertTrue(PublicKeyVariant((KEY_TYPE_MLDSA_65, b"\x00" * 1952)).is_pq())
+        self.assertTrue(PublicKeyVariant((KEY_TYPE_SLH_DSA, b"\x00" * 64)).is_pq())
+        self.assertTrue(PublicKeyVariant((KEY_TYPE_SHA256_COMMITMENT, b"\x00" * 32)).is_pq())
+        self.assertTrue(SignatureVariant((KEY_TYPE_MLDSA_87, b"\x00" * 4627)).is_pq())
 
 
 if __name__ == "__main__":

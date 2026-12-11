@@ -5,13 +5,16 @@ Wire format (varbytes): ``[varint type][varint length][raw data]``,
 byte-identical to core's ``fc::static_variant`` serialization for
 ``public_key_type`` / ``signature_type`` (S-1/S-2).
 
-Base58 strings carry a prefix that implies the type:
+Base58 strings carry a prefix that implies the key type:
 
-* ``BTSMLD``  -> ML-DSA / SLH-DSA signature key (types 1-4), SHA-384-truncated
-  checksum
-* ``BTSKEM``  -> ML-KEM encapsulation key, SHA-384-truncated checksum
-* legacy      -> configured prefix (``BTS``), RIPEMD-160-truncated checksum
-  (type 0)
+* ``BTSMLD``          -> ML-DSA-87 key (tag 0), SHA-384-truncated checksum
+* ``BTSMLD65``        -> ML-DSA-65 key (tag 1), SHA-384-truncated checksum
+* ``BTSLHS``          -> SLH-DSA key (tag 2), SHA-384-truncated checksum
+* ``BTSCOM``          -> SHA-256 commitment key (tag 3), SHA-384-truncated checksum
+* ``BTSKEM``          -> ML-KEM encapsulation key, SHA-384-truncated checksum
+
+Longer prefixes are matched first during decoding so ``BTSMLD65`` takes
+precedence over ``BTSMLD``.
 """
 
 from __future__ import annotations
@@ -23,37 +26,57 @@ from typing import Optional, Union
 from graphenebase.base58 import base58decode, base58encode
 from graphenebase.types import varint
 
-# Stable variant tags mirroring fc::static_variant (S-1/S-2). These tags are
-# part of the consensus format and must never change once in use.
-KEY_TYPE_LEGACY_SECP256K1 = 0  # 33-byte compressed secp256k1 public key
-KEY_TYPE_MLDSA_87 = 1  # 2592-byte ML-DSA-87 public key / signature
-KEY_TYPE_MLDSA_65 = 2  # 1952-byte ML-DSA-65 public key / signature
-KEY_TYPE_SLH_DSA = 3  # SLH-DSA public key / signature (crypto-agility slot)
-KEY_TYPE_SHA256_COMMITMENT = 4  # 32-byte SHA-256 commitment
+# Stable variant tags mirroring C++ pq_public_key_type (types.hpp). These tags
+# are part of the consensus format and must never change once in use.
+#
+#   0 = ML-DSA-87 (2592 B public key)
+#   1 = ML-DSA-65 (1952 B public key, reserved, not implemented)
+#   2 = SLH-DSA (32/64 B key, agility registry only)
+#   3 = SHA-256 key commitment (32 B)
+#
+# Legacy secp256k1 is NOT part of the PQ namespace; pq_public_key_type has no
+# legacy tag.
+KEY_TYPE_MLDSA_87 = 0  # 2592-byte ML-DSA-87 public key / signature
+KEY_TYPE_MLDSA_65 = 1  # 1952-byte ML-DSA-65 public key / signature
+KEY_TYPE_SLH_DSA = 2  # SLH-DSA public key / signature (crypto-agility slot)
+KEY_TYPE_SHA256_COMMITMENT = 3  # 32-byte SHA-256 commitment
 
 PREFIX_LEGACY = "BTS"
-PREFIX_MLD = "BTSMLD"
+PREFIX_MLDSA_87 = "BTSMLD"
+PREFIX_MLDSA_65 = "BTSMLD65"
+PREFIX_SLH_DSA = "BTSLHS"
+PREFIX_SHA256_COMMITMENT = "BTSCOM"
 PREFIX_KEM = "BTSKEM"
+
+# Backward-compatible alias: PREFIX_MLD was the old shared PQ prefix.
+PREFIX_MLD = PREFIX_MLDSA_87
 
 # Informational raw byte sizes for fixed-size variants. Serialization is
 # varbytes-driven (never hard-coded); these sizes are validation hints only.
 KEY_TYPE_SIZES = {
-    KEY_TYPE_LEGACY_SECP256K1: 33,
     KEY_TYPE_MLDSA_87: 2592,
     KEY_TYPE_MLDSA_65: 1952,
     KEY_TYPE_SHA256_COMMITMENT: 32,
 }
 
 PREFIX_BY_TYPE = {
-    KEY_TYPE_LEGACY_SECP256K1: PREFIX_LEGACY,
-    KEY_TYPE_MLDSA_87: PREFIX_MLD,
-    KEY_TYPE_MLDSA_65: PREFIX_MLD,
-    KEY_TYPE_SLH_DSA: PREFIX_MLD,
-    KEY_TYPE_SHA256_COMMITMENT: PREFIX_MLD,
+    KEY_TYPE_MLDSA_87: PREFIX_MLDSA_87,
+    KEY_TYPE_MLDSA_65: PREFIX_MLDSA_65,
+    KEY_TYPE_SLH_DSA: PREFIX_SLH_DSA,
+    KEY_TYPE_SHA256_COMMITMENT: PREFIX_SHA256_COMMITMENT,
+}
+
+# Reverse mapping: base58 prefix -> variant type. Used by
+# from_public_key_string to recover the tag from the encoded string.
+TYPE_BY_PREFIX = {
+    PREFIX_MLDSA_87: KEY_TYPE_MLDSA_87,
+    PREFIX_MLDSA_65: KEY_TYPE_MLDSA_65,
+    PREFIX_SLH_DSA: KEY_TYPE_SLH_DSA,
+    PREFIX_SHA256_COMMITMENT: KEY_TYPE_SHA256_COMMITMENT,
+    PREFIX_KEM: KEY_TYPE_MLDSA_87,
 }
 
 ALL_KEY_TYPES = (
-    KEY_TYPE_LEGACY_SECP256K1,
     KEY_TYPE_MLDSA_87,
     KEY_TYPE_MLDSA_65,
     KEY_TYPE_SLH_DSA,
@@ -171,7 +194,7 @@ class PublicKeyVariant:
         prefix = (
             PREFIX_BY_TYPE[self.type] if address_prefix is None else address_prefix
         )
-        use_sha384 = self.type != KEY_TYPE_LEGACY_SECP256K1
+        use_sha384 = True
         return _base58_check_encode(self._raw, prefix, use_sha384)
 
     def to_string(self, address_prefix: Optional[str] = None) -> str:
@@ -186,24 +209,27 @@ class PublicKeyVariant:
     ) -> "PublicKeyVariant":
         prefix = address_prefix
         if prefix is None:
-            if public_key.startswith(PREFIX_MLD):
-                prefix = PREFIX_MLD
-            elif public_key.startswith(PREFIX_KEM):
-                prefix = PREFIX_KEM
-            else:
-                prefix = PREFIX_LEGACY
+            # Match the longest PQ prefix first so "BTSMLD65" wins over
+            # "BTSMLD". Legacy "BTS" keys are not part of the PQ namespace.
+            prefix = None
+            for candidate in sorted(TYPE_BY_PREFIX, key=len, reverse=True):
+                if public_key.startswith(candidate):
+                    prefix = candidate
+                    break
+            if prefix is None:
+                raise ValueError(
+                    "unknown base58 key prefix for %r" % (public_key,)
+                )
         if not public_key.startswith(prefix):
             raise ValueError(
                 "Expecting key to begin with %s, got %r" % (prefix, public_key)
             )
         body = public_key[len(prefix) :]
-        use_sha384 = prefix in (PREFIX_MLD, PREFIX_KEM)
+        use_sha384 = True
         data = _base58_check_decode(body, use_sha384)
-        if prefix == PREFIX_LEGACY:
-            type_id = KEY_TYPE_LEGACY_SECP256K1
-        else:
-            # BTSMLD / BTSKEM prefixes imply the ML-DSA family tag.
-            type_id = KEY_TYPE_MLDSA_87
+        if prefix not in TYPE_BY_PREFIX:
+            raise ValueError("unknown base58 key prefix %r" % (prefix,))
+        type_id = TYPE_BY_PREFIX[prefix]
         return cls((type_id, data))
 
     @classmethod
@@ -215,7 +241,7 @@ class PublicKeyVariant:
         return cls((KEY_TYPE_MLDSA_87, data))
 
     def is_pq(self) -> bool:
-        return self.type != KEY_TYPE_LEGACY_SECP256K1
+        return True
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, PublicKeyVariant):
