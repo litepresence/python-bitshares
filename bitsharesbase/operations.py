@@ -41,6 +41,7 @@ from .objects import (
     ObjectId,
     Operation,
     Permission,
+    PublicKeyWeightPair,
     Price,
     PriceFeed,
     Worker_initializer,
@@ -1239,6 +1240,7 @@ class Account_migrate_pq(GrapheneObject):
     """
 
     def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
         from .pq.variants import PublicKeyVariant
 
         if isArgsThisClass(self, args):
@@ -1247,31 +1249,44 @@ class Account_migrate_pq(GrapheneObject):
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
 
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        (
-                            "owner",
-                            Optional(Permission(kwargs["owner"])) if kwargs.get("owner") else Optional(None),
-                        ),
-                        (
-                            "active",
-                            Optional(Permission(kwargs["active"])) if kwargs.get("active") else Optional(None),
-                        ),
-                        (
-                            "new_memo_key",
-                            Optional(PublicKeyVariant(kwargs["new_memo_key"])) if kwargs.get("new_memo_key") else Optional(None),
-                        ),
-                        (
-                            "migrate_address_auths",
-                            Bool(kwargs.get("migrate_address_auths", False)),
-                        ),
-                        ("extensions", Set([])),
-                    ]
+            # account_migrate_pq only exists after the PQ fork, so its
+            # authorities always serialize in PQ "current" format.
+            with pq_format(PQ_FORMAT_CURRENT):
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("fee", Asset(kwargs["fee"])),
+                            ("account", ObjectId(kwargs["account"], "account")),
+                            (
+                                "owner",
+                                Optional(Permission(kwargs["owner"])) if kwargs.get("owner") else Optional(None),
+                            ),
+                            (
+                                "active",
+                                Optional(Permission(kwargs["active"])) if kwargs.get("active") else Optional(None),
+                            ),
+                            (
+                                "new_memo_key",
+                                Optional(PublicKeyVariant(kwargs["new_memo_key"])) if kwargs.get("new_memo_key") else Optional(None),
+                            ),
+                            (
+                                "migrate_address_auths",
+                                Bool(kwargs.get("migrate_address_auths", False)),
+                            ),
+                            (
+                                "address_keys",
+                                Array(
+                                    [
+                                        PublicKeyWeightPair(entry[0], entry[1])
+                                        if isinstance(entry, (tuple, list))
+                                        else PublicKeyWeightPair(entry, 1)
+                                        for entry in kwargs.get("address_keys", [])
+                                    ]
+                                ),
+                            ),
+                        ]
+                    )
                 )
-            )
 
 
 class Unblind_to_pq_account_operation(GrapheneObject):

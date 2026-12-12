@@ -53,6 +53,10 @@ def compute_fingerprint(pq_memo_key) -> str:
 
     if isinstance(pq_memo_key, PublicKeyVariant):
         key_bytes = pq_memo_key.data
+    elif isinstance(pq_memo_key, str) and pq_memo_key.startswith("BTSKEM"):
+        # ML-KEM memo keys live in their own namespace; from_public_key_string
+        # deliberately rejects BTSKEM.
+        key_bytes = PublicKeyVariant.from_kem_string(pq_memo_key).data
     else:
         key_bytes = PublicKeyVariant.from_public_key_string(pq_memo_key).data
     return hashlib.sha384(key_bytes).hexdigest()[:8]

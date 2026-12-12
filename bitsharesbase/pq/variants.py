@@ -68,12 +68,15 @@ PREFIX_BY_TYPE = {
 
 # Reverse mapping: base58 prefix -> variant type. Used by
 # from_public_key_string to recover the tag from the encoded string.
+#
+# NOTE: PREFIX_KEM (BTSKEM) is deliberately NOT in this map. BTSKEM keys use
+# a separate memo key namespace handled by from_kem_string/to_kem_string,
+# not the pq_public_key_type static_variant (BSIP-137).
 TYPE_BY_PREFIX = {
     PREFIX_MLDSA_87: KEY_TYPE_MLDSA_87,
     PREFIX_MLDSA_65: KEY_TYPE_MLDSA_65,
     PREFIX_SLH_DSA: KEY_TYPE_SLH_DSA,
     PREFIX_SHA256_COMMITMENT: KEY_TYPE_SHA256_COMMITMENT,
-    PREFIX_KEM: KEY_TYPE_MLDSA_87,
 }
 
 ALL_KEY_TYPES = (
@@ -81,6 +84,7 @@ ALL_KEY_TYPES = (
     KEY_TYPE_MLDSA_65,
     KEY_TYPE_SLH_DSA,
     KEY_TYPE_SHA256_COMMITMENT,
+    0xFF,  # KEM sentinel tag (not a valid pq_public_key_type tag)
 )
 
 
@@ -166,7 +170,9 @@ class PublicKeyVariant:
         return self._raw
 
     def __bytes__(self) -> bytes:
-        return varint(self._type) + varint(len(self._raw)) + self._raw
+        # Wire format: bytes([tag]) + data — exact-size, NO length prefix.
+        # Matches core's pq_key.hpp pack: uint8(tag) || data(N bytes).
+        return bytes([self._type]) + self._raw
 
     def to_buffer(self) -> bytes:
         return bytes(self)
@@ -176,12 +182,37 @@ class PublicKeyVariant:
         if isinstance(buffer, str):
             buffer = unhexlify(buffer)
         pos = 0
-        type_id, pos = _read_varint(buffer, pos)
-        length, pos = _read_varint(buffer, pos)
-        data = buffer[pos : pos + length]
-        if len(data) != length:
+        if pos >= len(buffer):
+            raise ValueError("PublicKeyVariant: truncated tag in from_buffer")
+        type_id = buffer[pos]
+        pos += 1
+        # Read exact-size data based on tag (no varint length prefix).
+        prefix = b""
+        if type_id == KEY_TYPE_MLDSA_87:
+            data_size = 2592
+        elif type_id == KEY_TYPE_MLDSA_65:
+            data_size = 1952
+        elif type_id == KEY_TYPE_SLH_DSA:
+            # SLH-DSA: the parameter-set byte is part of the key payload.
+            if pos >= len(buffer):
+                raise ValueError("PublicKeyVariant: truncated SLH-DSA pset")
+            pset = buffer[pos]
+            pos += 1
+            if pset == 0x00:
+                data_size = 32  # 128s key follows the pset byte
+            elif pset == 0x01:
+                data_size = 64  # 256s key follows the pset byte
+            else:
+                raise ValueError("unsupported SLH-DSA parameter set")
+            prefix = bytes([pset])
+        elif type_id == KEY_TYPE_SHA256_COMMITMENT:
+            data_size = 32
+        else:
+            raise ValueError("unknown public key type %r" % (type_id,))
+        body = buffer[pos : pos + data_size]
+        if len(body) != data_size:
             raise ValueError("PublicKeyVariant: truncated data in from_buffer")
-        return cls((type_id, data))
+        return cls((type_id, prefix + body))
 
     @classmethod
     def from_hex(cls, hex_str: str) -> "PublicKeyVariant":
@@ -218,7 +249,9 @@ class PublicKeyVariant:
                     break
             if prefix is None:
                 raise ValueError(
-                    "unknown base58 key prefix for %r" % (public_key,)
+                    "unknown base58 key prefix for %r. "
+                    "BTSKEM keys use from_kem_string(), not from_public_key_string()"
+                    % (public_key,)
                 )
         if not public_key.startswith(prefix):
             raise ValueError(
@@ -234,11 +267,23 @@ class PublicKeyVariant:
 
     @classmethod
     def from_kem_string(cls, s: str) -> "PublicKeyVariant":
-        return cls.from_public_key_string(s, PREFIX_KEM)
+        # BTSKEM keys use a separate memo key namespace — parse directly
+        # without going through TYPE_BY_PREFIX.
+        prefix = PREFIX_KEM
+        if not s.startswith(prefix):
+            raise ValueError(
+                "Expecting key to begin with %s, got %r" % (prefix, s)
+            )
+        body = s[len(prefix) :]
+        use_sha384 = True
+        data = _base58_check_decode(body, use_sha384)
+        # KEM keys use sentinel tag 0xFF (not a valid pq_public_key_type tag)
+        return cls((0xFF, data))
 
     @classmethod
     def from_kem_public_key(cls, data: bytes) -> "PublicKeyVariant":
-        return cls((KEY_TYPE_MLDSA_87, data))
+        # KEM keys use sentinel tag 0xFF (not a valid pq_public_key_type tag)
+        return cls((0xFF, data))
 
     def is_pq(self) -> bool:
         return True
@@ -252,11 +297,95 @@ class PublicKeyVariant:
         return "PublicKeyVariant(type=%d, len=%d)" % (self.type, len(self.data))
 
 
-class SignatureVariant(PublicKeyVariant):
-    """Post-quantum capable signature mirroring ``fc::static_variant signature_type``.
+class SignatureVariant:
+    """Post-quantum capable signature mirroring core's ``pq_signature_type``.
 
-    Same wire format as PublicKeyVariant; a distinct type for clarity and for
-    authority/signature separation. ML-DSA signatures are not recoverable, so
-    the public key is resolved from the account authority rather than the
-    signature.
+    Wire format: ``bytes([tag]) + key_ref(32 bytes) + sig(N bytes)`` — exact-size,
+    NO length prefix. Matches core's pq_signature.hpp pack:
+    uint8(tag) || key_ref(32) || sig(N).
+
+    Tags match core's pq_signature_type and Spec v2.0 Appendix F.3:
+      tag 0 = ML-DSA-87, tag 1 = ML-DSA-65, tag 2 = SLH-DSA,
+      tag 3 = Hybrid.
     """
+
+    KEY_REF_SIZE = 32
+
+    SIG_TYPE_MLDSA_87 = 0
+    SIG_TYPE_MLDSA_65 = 1
+    SIG_TYPE_SLH_DSA = 2
+    SIG_TYPE_HYBRID = 3
+
+    def __init__(self, type_id: int, key_ref: bytes, sig: bytes):
+        if not isinstance(type_id, int):
+            raise ValueError("signature type must be an int")
+        if not isinstance(key_ref, (bytes, bytearray)) or len(key_ref) != 32:
+            raise ValueError("key_ref must be 32 bytes")
+        if not isinstance(sig, (bytes, bytearray)):
+            raise ValueError("sig must be bytes")
+        self._type = int(type_id)
+        self._key_ref = bytes(key_ref)
+        self._sig = bytes(sig)
+
+    @property
+    def type(self) -> int:
+        return self._type
+
+    @property
+    def key_ref(self) -> bytes:
+        return self._key_ref
+
+    @property
+    def sig(self) -> bytes:
+        return self._sig
+
+    def __bytes__(self) -> bytes:
+        # Wire format: bytes([tag]) + key_ref(32) + sig(N) — exact-size, no length prefix.
+        return bytes([self._type]) + self._key_ref + self._sig
+
+    def to_buffer(self) -> bytes:
+        return bytes(self)
+
+    @classmethod
+    def from_buffer(cls, buffer: Union[bytes, str]) -> "SignatureVariant":
+        if isinstance(buffer, str):
+            buffer = unhexlify(buffer)
+        pos = 0
+        if pos >= len(buffer):
+            raise ValueError("SignatureVariant: truncated tag")
+        type_id = buffer[pos]
+        pos += 1
+        if pos + cls.KEY_REF_SIZE > len(buffer):
+            raise ValueError("SignatureVariant: truncated key_ref")
+        key_ref = buffer[pos : pos + cls.KEY_REF_SIZE]
+        pos += cls.KEY_REF_SIZE
+        sig = buffer[pos:]
+        if len(sig) == 0:
+            raise ValueError("SignatureVariant: missing signature bytes")
+        return cls(type_id, key_ref, sig)
+
+    @classmethod
+    def from_hex(cls, hex_str: str) -> "SignatureVariant":
+        return cls.from_buffer(unhexlify(hex_str))
+
+    def to_hex(self) -> str:
+        return hexlify(self.to_buffer()).decode("ascii")
+
+    def is_pq(self) -> bool:
+        return True
+
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, SignatureVariant):
+            return NotImplemented
+        return (
+            self.type == other.type
+            and self.key_ref == other.key_ref
+            and self.sig == other.sig
+        )
+
+    def __repr__(self) -> str:
+        return "SignatureVariant(type=%d, key_ref=%s, sig_len=%d)" % (
+            self.type,
+            self.key_ref.hex(),
+            len(self.sig),
+        )

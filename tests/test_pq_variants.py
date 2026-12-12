@@ -25,56 +25,75 @@ from bitsharesbase.pq.variants import (
 
 
 class TestPublicKeyVariantWire(unittest.TestCase):
-    """Golden wire bytes: [varint type][varint length][raw data]."""
+    """Golden wire bytes: tag (1 byte) + data (exact size for the tag).
+
+    BSIP-137 S-1 and the A3 repair spec forbid a length prefix on PQ value
+    types: ``FC_REFLECT`` is removed so reflection cannot append one. Core's
+    ``pq_key.hpp`` writes ``uint8(tag) || data(N)``; this file pins the same
+    format so the two serializers stay byte-identical.
+    """
 
     def test_mldsa87_type_0_golden(self):
-        data = bytes.fromhex("02" * 33)
+        data = bytes.fromhex("02") * 2592
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, data))
-        # varint(0) = 00, varint(33) = 21
-        self.assertEqual(pk.to_hex(), "0021" + data.hex())
-        self.assertEqual(len(pk.to_buffer()), 1 + 1 + 33)
+        self.assertEqual(pk.to_hex(), "00" + data.hex())
+        self.assertEqual(len(pk.to_buffer()), 1 + 2592)
 
     def test_sha256_commitment_type_3_golden(self):
         data = bytes.fromhex("06" * 32)
         pk = PublicKeyVariant((KEY_TYPE_SHA256_COMMITMENT, data))
-        # varint(3) = 03, varint(32) = 20
-        self.assertEqual(pk.to_hex(), "0320" + data.hex())
+        self.assertEqual(pk.to_hex(), "03" + data.hex())
         back = PublicKeyVariant.from_buffer(pk.to_buffer())
         self.assertEqual(back.to_hex(), pk.to_hex())
 
     def test_mldsa87_tag_zero_golden(self):
         data = bytes([0x03]) * 2592
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, data))
-        hex_ = pk.to_hex()
-        self.assertEqual(hex_[0:2], "00")
-        self.assertEqual(hex_[2:6], "a014")  # varint(2592) = a0 14
-        self.assertEqual(len(hex_), 2 + 4 + len(data) * 2)
-        self.assertEqual(hex_[6:], data.hex())
+        self.assertEqual(pk.to_hex(), "00" + data.hex())
 
     def test_mldsa65_type_1_golden(self):
         data = bytes([0x04]) * 1952
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_65, data))
-        hex_ = pk.to_hex()
-        self.assertEqual(hex_[0:2], "01")
-        self.assertEqual(hex_[2:6], "a00f")  # varint(1952) = a0 0f
-        self.assertEqual(len(hex_), 2 + 4 + len(data) * 2)
-        self.assertEqual(hex_[6:], data.hex())
+        self.assertEqual(pk.to_hex(), "01" + data.hex())
+
+    def test_pq_key_has_no_length_prefix(self):
+        # A length prefix would put 0xa0 (varint 2592 high byte) at offset 1.
+        data = bytes([0x00]) * 2592
+        wire = PublicKeyVariant((KEY_TYPE_MLDSA_87, data)).to_buffer()
+        self.assertEqual(wire[0], 0x00)
+        self.assertEqual(wire[1], 0x00)
+        self.assertEqual(len(wire), 2593)
 
     def test_mldsa87_signature_type_0_golden(self):
+        # Envelope: tag (1) + key_ref (32) + signature (4627).
+        key_ref = bytes(range(32))
         data = bytes([0x08]) * 4627
-        sig = SignatureVariant((KEY_TYPE_MLDSA_87, data))
-        hex_ = sig.to_hex()
-        self.assertEqual(hex_[0:2], "00")
-        self.assertEqual(hex_[2:6], "9324")  # varint(4627) = 93 24
-        self.assertEqual(len(hex_), 2 + 4 + len(data) * 2)
-        self.assertEqual(hex_[6:], data.hex())
-        self.assertEqual(len(sig.to_buffer()), 4630)
+        sig = SignatureVariant(KEY_TYPE_MLDSA_87, key_ref, data)
+        self.assertEqual(sig.to_hex(), "00" + key_ref.hex() + data.hex())
+        self.assertEqual(len(sig.to_buffer()), 1 + 32 + 4627)
+        back = SignatureVariant.from_buffer(sig.to_buffer())
+        self.assertEqual(back.type, KEY_TYPE_MLDSA_87)
+        self.assertEqual(back.key_ref, key_ref)
+        self.assertEqual(back.sig, data)
+
+    def test_hybrid_signature_layout(self):
+        key_ref = bytes([0xAA]) * 32
+        compact = bytes([0x11]) * 65
+        mldsa = bytes([0x22]) * 4627
+        sig = SignatureVariant(3, key_ref, compact + mldsa)
+        wire = sig.to_buffer()
+        self.assertEqual(wire[0], 3)
+        self.assertEqual(wire[1:33], key_ref)
+        self.assertEqual(wire[33:98], compact)
+        self.assertEqual(wire[98:], mldsa)
+        self.assertEqual(len(wire), 1 + 32 + 4692)
 
     def test_all_four_key_types_round_trip(self):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592),
             (KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952),
-            (KEY_TYPE_SLH_DSA, bytes([0x05]) * 64),
+            # SLH-DSA data starts with the parameter-set byte: 0x00 = 128s (32-byte key).
+            (KEY_TYPE_SLH_DSA, b"\x00" + bytes([0x05]) * 32),
             (KEY_TYPE_SHA256_COMMITMENT, bytes.fromhex("06" * 32)),
         ]
         for type_id, data in cases:
@@ -88,7 +107,7 @@ class TestPublicKeyVariantWire(unittest.TestCase):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x02]) * 2592),
             (KEY_TYPE_MLDSA_65, bytes([0x03]) * 1952),
-            (KEY_TYPE_SLH_DSA, bytes([0x04]) * 64),
+            (KEY_TYPE_SLH_DSA, b"\x01" + bytes([0x04]) * 64),
             (KEY_TYPE_SHA256_COMMITMENT, bytes([0x05]) * 32),
         ]
         for type_id, data in cases:
@@ -197,7 +216,7 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
     def test_kem_key_implied_type(self):
         kem = PublicKeyVariant.from_kem_public_key(bytes([0x02]) * 1568)
         self.assertTrue(kem.is_pq())
-        self.assertEqual(kem.type, KEY_TYPE_MLDSA_87)
+        self.assertEqual(kem.type, 0xFF)  # KEM sentinel tag
         self.assertEqual(kem.to_kem_string()[:6], "BTSKEM")
 
     def test_is_pq(self):
@@ -205,7 +224,7 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         self.assertTrue(PublicKeyVariant((KEY_TYPE_MLDSA_65, b"\x00" * 1952)).is_pq())
         self.assertTrue(PublicKeyVariant((KEY_TYPE_SLH_DSA, b"\x00" * 64)).is_pq())
         self.assertTrue(PublicKeyVariant((KEY_TYPE_SHA256_COMMITMENT, b"\x00" * 32)).is_pq())
-        self.assertTrue(SignatureVariant((KEY_TYPE_MLDSA_87, b"\x00" * 4627)).is_pq())
+        self.assertTrue(SignatureVariant(KEY_TYPE_MLDSA_87, b"\x00" * 32, b"\x00" * 4627).is_pq())
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ from graphenebase.types import (
     Ripemd160,
 )
 
-from .account import PublicKey
+from .account import Address, PublicKey
 from .objecttypes import object_type
 from .operationids import operations
 
@@ -33,6 +33,22 @@ from .operationids import operations
 default_prefix = "BTS"
 
 BlockId = Ripemd160
+
+
+def _object_id_key(value) -> tuple:
+    """Numeric sort key for an object id (``space.type.instance``)."""
+    try:
+        return tuple(int(part) for part in str(value).split("."))
+    except (TypeError, ValueError):
+        return (0, 0, 0)
+
+
+def _binary(value) -> bytes:
+    """Sort key for a key or address: its wire bytes when available."""
+    try:
+        return bytes(value)
+    except TypeError:
+        return str(value).encode()
 
 
 class Operation(GrapheneOperation):
@@ -119,7 +135,20 @@ class PriceFeed(GrapheneObject):
 
 
 class Permission(GrapheneObject):
+    """An account authority, byte-identical to core's ``graphene::protocol::authority``.
+
+    Core layout: ``weight_threshold``, ``account_auths``, ``key_auths``,
+    ``address_auths``, then the PQ-gated ``pq_key_auths``. The gated field
+    emits zero bytes in legacy format, so historical authority bytes are
+    unchanged.
+
+    ``key_auths`` accepts either a legacy public key or a
+    :class:`~bitsharesbase.pq.variants.PublicKeyVariant`. PQ variants are
+    moved to ``pq_key_auths``; the legacy map never carries a PQ key (S-1).
+    """
+
     def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, get_pq_format
         from .pq.variants import PublicKeyVariant
 
         if isArgsThisClass(self, args):
@@ -129,40 +158,78 @@ class Permission(GrapheneObject):
 
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
-            kwargs["key_auths"] = list(kwargs["key_auths"])
-            accountAuths = Map(
+
+            account_auths = sorted(
+                (
+                    (ObjectId(e[0], "account"), Uint16(e[1]))
+                    for e in kwargs.get("account_auths", [])
+                ),
+                key=lambda pair: _object_id_key(pair[0]),
+            )
+
+            classical_keys = []
+            pq_keys = []
+            for entry in kwargs.get("key_auths", []):
+                if isinstance(entry, (tuple, list)):
+                    key = entry[0]
+                    weight = entry[1] if len(entry) > 1 else 1
+                else:
+                    key = entry
+                    weight = 1
+                if isinstance(key, PublicKeyVariant):
+                    pq_keys.append((key, Uint16(weight)))
+                else:
+                    classical_keys.append((PublicKey(key, prefix=prefix), Uint16(weight)))
+
+            # Core stores these in flat_map, ordered by raw key bytes (the PQ
+            # map by tag then bytes). Sort here so the encoder is deterministic.
+            classical_keys.sort(key=lambda pair: _binary(pair[0]))
+            pq_keys.sort(key=lambda pair: (pair[0].type, pair[0].data))
+
+            address_auths = sorted(
+                (
+                    (Address(e[0], prefix=prefix), Uint16(e[1]))
+                    for e in kwargs.get("address_auths", [])
+                ),
+                key=lambda pair: _binary(pair[0]),
+            )
+
+            fields = [
+                ("weight_threshold", Uint32(int(kwargs["weight_threshold"]))),
+                ("account_auths", Map([[k, w] for k, w in account_auths])),
+                ("key_auths", Map([[k, w] for k, w in classical_keys])),
+                ("address_auths", Map([[k, w] for k, w in address_auths])),
+            ]
+            if get_pq_format() == PQ_FORMAT_CURRENT:
+                fields.append(("pq_key_auths", Map([[k, w] for k, w in pq_keys])))
+            elif pq_keys:
+                # Refuse to drop PQ keys silently: they would be lost from the
+                # signed bytes while the caller believes the authority holds them.
+                raise ValueError(
+                    "pq_key_auths require PQ format 'current'; "
+                    "wrap the serialization in bitsharesbase.pq.pq_format.pq_format("
+                    "PQ_FORMAT_CURRENT)"
+                )
+            super().__init__(OrderedDict(fields))
+
+
+class PublicKeyWeightPair(GrapheneObject):
+    """``std::pair<public_key_type, weight_type>``.
+
+    Core's ``account_migrate_pq_operation.address_keys`` carries these pairs
+    to replace ``address_auths`` when ``migrate_address_auths`` is true.
+    A pair packs as the key then the weight, with no tag or length prefix.
+    """
+
+    def __init__(self, key, weight=1):
+        super().__init__(
+            OrderedDict(
                 [
-                    [ObjectId(e[0], "account"), Uint16(e[1])]
-                    for e in kwargs["account_auths"]
+                    ("key", PublicKey(key)),
+                    ("weight", Uint16(int(weight))),
                 ]
             )
-            key_auth_entries = []
-            for e in kwargs["key_auths"]:
-                if isinstance(e, PublicKeyVariant):
-                    # e IS the key, weight defaults to 1
-                    key = e
-                    weight = Uint16(1)
-                elif isinstance(e, (tuple, list)):
-                    key = e[0]
-                    weight = Uint16(e[1] if len(e) > 1 else 1)
-                else:
-                    key = PublicKeyVariant(e)
-                    weight = Uint16(1)
-                # Ensure key is a PublicKeyVariant
-                if not isinstance(key, PublicKeyVariant):
-                    key = PublicKeyVariant(key)
-                key_auth_entries.append([key, weight])
-            keyAuths = Map(key_auth_entries)
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("weight_threshold", Uint32(int(kwargs["weight_threshold"]))),
-                        ("account_auths", accountAuths),
-                        ("key_auths", keyAuths),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
+        )
 
 
 class AccountOptions(GrapheneObject):
