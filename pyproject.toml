@@ -36,10 +36,10 @@ bitshares-cli = "bitshares.cli:main"
 [tool.setuptools.packages.find]
 include = ["bitshares*", "bitsharesbase*", "bitsharesapi*"]
 
-[tool:pytest]
+[tool.pytest]
 addopts = "--ignore-glob=*/aio/*"
 
-[coverage:run]
+[tool.coverage.run]
 source = ["bitsharesbase", "bitsharesapi", "bitshares"]
 omit = [
     "tests/*",
@@ -47,7 +47,7 @@ omit = [
     ".eggs/*",
 ]
 
-[coverage:report]
+[tool.coverage.report]
 include = ["bitshares*"]
 ignore_errors = true
 show_missing = true
@@ -64,12 +64,12 @@ exclude_lines = [
 ]
 
 [flake8]
-select = C,E,F,W,B,B950
-ignore = E501,F401,E203,W503,B950,E722,B001
+select = "C,E,F,W,B,B950"
+ignore = "E501,F401,E203,W503,B950,E722,B001"
 exclude = [
     ".git",
     "__pycache__",
-    "docs/conf.py",
+    "docs/conf.py"
 ]
 max-complexity = 20
 max-line-length = 88
