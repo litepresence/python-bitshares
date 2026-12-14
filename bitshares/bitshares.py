@@ -1242,7 +1242,7 @@ class BitShares(AbstractGrapheneChain):
 
         ``key`` must be a PQ public key (a ``PublicKeyVariant``, a PQ base58
         string such as ``BTSMLD...``/``BTSLHS...``, or a ``(type, data)``
-        pair). It is recorded as the witness's ``new_signing_key`` so blocks
+        pair). It is recorded as the witness's ``new_pq_signing_key`` so blocks
         are produced with the PQ signing key.
 
         :param str account: Account to register as a witness
@@ -1255,15 +1255,23 @@ class BitShares(AbstractGrapheneChain):
         if not account:
             raise ValueError("You need to provide an account")
         account = Account(account, blockchain_instance=self)
-        from bitsharesbase.pq.variants import PublicKeyVariant
+        from bitsharesbase.pq.variants import (
+            PublicKeyVariant,
+            PREFIX_KEM,
+        )
 
         if not isinstance(key, PublicKeyVariant):
-            key = PublicKeyVariant.from_public_key_string(key)
+            if isinstance(key, str) and key.startswith(PREFIX_KEM):
+                key = PublicKeyVariant.from_kem_string(key)
+            else:
+                key = PublicKeyVariant.from_public_key_string(key)
+        # Serialize PQ key as [tag, data] pair for new_pq_signing_key field
+        pq_key_pair = [key.type, key.data]
         op = {
             "fee": {"amount": 0, "asset_id": "1.3.0"},
             "witness_account": account["id"],
             "new_url": url,
-            "new_signing_key": key.to_public_key_string(),
+            "new_pq_signing_key": pq_key_pair,
             "prefix": self.prefix,
         }
         return self.finalizeOp(op, account["name"], "active", **kwargs)
@@ -1282,22 +1290,25 @@ class BitShares(AbstractGrapheneChain):
         """
         witness = Witness(witness_identifier)
         account = witness.account
-        from bitsharesbase.pq.variants import PublicKeyVariant
+        from bitsharesbase.pq.variants import (
+            PublicKeyVariant,
+            PREFIX_KEM,
+        )
 
         if key is not None and not isinstance(key, PublicKeyVariant):
-            key = PublicKeyVariant.from_public_key_string(key)
-        op = operations.Witness_update(
-            **{
-                "fee": {"amount": 0, "asset_id": "1.3.0"},
-                "prefix": self.prefix,
-                "witness": witness["id"],
-                "witness_account": account["id"],
-                "new_url": url,
-                "new_signing_key": key.to_public_key_string()
-                if key is not None
-                else None,
-            }
-        )
+            if isinstance(key, str) and key.startswith(PREFIX_KEM):
+                key = PublicKeyVariant.from_kem_string(key)
+            else:
+                key = PublicKeyVariant.from_public_key_string(key)
+        op = {
+            "fee": {"amount": 0, "asset_id": "1.3.0"},
+            "prefix": self.prefix,
+            "witness": witness["id"],
+            "witness_account": account["id"],
+            "new_url": url,
+        }
+        if key is not None:
+            op["new_pq_signing_key"] = [key.type, key.data]
         return self.finalizeOp(op, account["name"], "active", **kwargs)
 
     # ==================== PQ Discovery API (BSIP-137/140/144) ====================
