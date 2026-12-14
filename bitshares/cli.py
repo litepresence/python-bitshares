@@ -33,6 +33,8 @@ from bitsharesbase.pq.variants import (
 
 def _parse_key(value: str) -> PublicKeyVariant:
     """Parse a base58 PQ key (BTSMLD/BTSKEM/legacy) into a PublicKeyVariant."""
+    if value.startswith("BTSKEM"):
+        return PublicKeyVariant.from_kem_string(value)
     return PublicKeyVariant.from_public_key_string(value)
 
 

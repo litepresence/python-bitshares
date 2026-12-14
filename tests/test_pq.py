@@ -16,6 +16,7 @@ import hashlib
 import unittest
 
 from bitsharesbase.pq import get_backend, reset_backend, BACKEND_CRYPTOGRAPHY
+from bitsharesbase.pq.authority import is_authority_impossible, satisfy_authority
 from bitsharesbase.pq.backend import AbstractPQBackend, BackendUnavailable
 from bitsharesbase.pq.memo import (
     encode_memo,

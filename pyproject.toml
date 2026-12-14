@@ -37,7 +37,7 @@ bitshares-cli = "bitshares.cli:main"
 include = ["bitshares*", "bitsharesbase*", "bitsharesapi*"]
 
 [tool.pytest]
-addopts = "--ignore-glob=*/aio/*"
+addopts = ["--ignore-glob=*/aio/*"]
 
 [tool.coverage.run]
 source = ["bitsharesbase", "bitsharesapi", "bitshares"]

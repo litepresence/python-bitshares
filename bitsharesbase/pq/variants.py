@@ -222,6 +222,9 @@ class PublicKeyVariant:
         return hexlify(self.to_buffer()).decode("ascii")
 
     def to_public_key_string(self, address_prefix: Optional[str] = None) -> str:
+        if self.type == 0xFF:
+            # KEM keys don't have a public key prefix; use KEM string encoding
+            return self.to_kem_string()
         prefix = (
             PREFIX_BY_TYPE[self.type] if address_prefix is None else address_prefix
         )
