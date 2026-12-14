@@ -2,6 +2,11 @@
 import re
 
 from bitsharesbase.chains import known_chains
+from bitsharesbase.pq.authority import (
+    potential_signatures_pq,
+    required_signatures_pq,
+    verify_account_authority,
+)
 from bitsharesbase.pq.status import (
     compute_protection_status,
     compute_scheme_status,
@@ -175,28 +180,64 @@ class BitSharesNodeRPC(Api):
         """
         Get the subset of available PQ keys that must sign the transaction.
 
+        Computed locally from the account's active authority using
+        ``required_signatures_pq`` (Spec v2.0 Section 13.1). Falls back to the
+        node RPC if the account cannot be fetched.
+
         :param dict trx: Signed transaction to analyze
         :param list available_keys: PQ public keys the client can sign with
         :return: Subset of available_keys that must sign
         """
-        return self.connection.get_required_signatures_pq(trx, available_keys, **kwargs)
+        try:
+            account = self.get_account(trx.get("account", ""), **kwargs)
+            authority = account.get("active", {}) if isinstance(account, dict) else {}
+            return required_signatures_pq(authority, available_keys)
+        except Exception:
+            # Fall back to node RPC if local computation is not possible
+            return self.connection.get_required_signatures_pq(
+                trx, available_keys, **kwargs
+            )
 
     def get_potential_signatures_pq(self, trx, **kwargs):
         """
         Get every PQ key that could possibly sign the transaction.
 
+        Computed locally from the account's active authority using
+        ``potential_signatures_pq`` (Spec v2.0 Section 13.1). Falls back to the
+        node RPC if the account cannot be fetched.
+
         :param dict trx: Signed transaction to analyze
         :return: List of PQ public keys that could sign
         """
-        return self.connection.get_potential_signatures_pq(trx, **kwargs)
+        try:
+            account = self.get_account(trx.get("account", ""), **kwargs)
+            authority = account.get("active", {}) if isinstance(account, dict) else {}
+            return potential_signatures_pq(authority)
+        except Exception:
+            # Fall back to node RPC if local computation is not possible
+            return self.connection.get_potential_signatures_pq(trx, **kwargs)
 
     def verify_account_authority_pq(self, account_name_or_id, signers, **kwargs):
         """
         Verify that PQ public keys have enough authority for an account.
+
+        Computed locally from ``get_account`` + ``verify_account_authority``
+        (Spec v2.0 Section 13.1). Falls back to the node RPC if the account
+        cannot be fetched.
 
         :param str account_name_or_id: Name or ID of account to check
         :param list signers: PQ public keys to verify
         :return: True if signers have enough authority
         :rtype: bool
         """
-        return self.connection.verify_account_authority_pq(account_name_or_id, signers, **kwargs)
+        try:
+            account = self.get_account(account_name_or_id, **kwargs)
+            authority = account.get("active", {}) if isinstance(account, dict) else {}
+            if isinstance(signers, (str, bytes)):
+                signers = [signers]
+            return verify_account_authority(authority, signers)
+        except Exception:
+            # Fall back to node RPC if local computation is not possible
+            return self.connection.verify_account_authority_pq(
+                account_name_or_id, signers, **kwargs
+            )
