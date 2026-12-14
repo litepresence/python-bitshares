@@ -585,6 +585,92 @@ class BitShares(AbstractGrapheneChain):
         )
         return self.finalizeOp(op, account["name"], "active", **kwargs)
 
+    def import_key(self, key, account=None, **kwargs):
+        """
+        Import a private key into the wallet, including PQ memo keys (Spec 13.1).
+
+        ``key`` may be a legacy WIF (secp256k1) or a post-quantum private key.
+        PQ memo keys are recognised by their base58 prefix (``BTSMLD``,
+        ``BTSLHS``, ``BTSCOM``, ``BTSKEM``) and stored in the wallet so the
+        account can decrypt PQ memos. When ``account`` is given, the imported
+        key is associated with that account's memo key.
+
+        :param str key: WIF or PQ private key to import
+        :param str account: (optional) account to associate the key with
+            (defaults to ``default_account``)
+        """
+        from bitsharesbase.account import PrivateKey
+        from bitsharesbase.pq.variants import (
+            PublicKeyVariant,
+            PREFIX_KEM,
+            PREFIX_MLDSA_65,
+            PREFIX_MLDSA_87,
+            PREFIX_SLH_DSA,
+            PREFIX_SHA256_COMMITMENT,
+        )
+
+        PQ_PREFIXES = (
+            PREFIX_MLDSA_87,
+            PREFIX_MLDSA_65,
+            PREFIX_SLH_DSA,
+            PREFIX_SHA256_COMMITMENT,
+            PREFIX_KEM,
+        )
+
+        if isinstance(key, str) and key.startswith(PQ_PREFIXES):
+            # PQ key — parse via PublicKeyVariant (KEM keys use from_kem_string)
+            if key.startswith(PREFIX_KEM):
+                pq_key = PublicKeyVariant.from_kem_string(key)
+            else:
+                pq_key = PublicKeyVariant.from_public_key_string(key)
+            self.wallet.addPrivateKey(str(pq_key))
+
+            if account is None:
+                if "default_account" in self.config:
+                    account = self.config["default_account"]
+            if account:
+                account = Account(account, blockchain_instance=self)
+                # Set memo_key to PQ encoding (not classical get_public_key())
+                account["options"]["memo_key"] = pq_key.to_kem_string() \
+                    if key.startswith(PREFIX_KEM) \
+                    else pq_key.to_public_key_string()
+                op = operations.Account_update(
+                    **{
+                        "fee": {"amount": 0, "asset_id": "1.3.0"},
+                        "account": account["id"],
+                        "new_options": account["options"],
+                        "extensions": {},
+                        "prefix": self.prefix,
+                    }
+                )
+                return self.finalizeOp(op, account["name"], "active", **kwargs)
+            return pq_key.to_kem_string() \
+                if key.startswith(PREFIX_KEM) \
+                else pq_key.to_public_key_string()
+
+        # Legacy WIF key
+        priv = PrivateKey(key)
+        pub = priv.get_public_key()
+        self.wallet.addPrivateKey(str(priv))
+
+        if account is None:
+            if "default_account" in self.config:
+                account = self.config["default_account"]
+        if account:
+            account = Account(account, blockchain_instance=self)
+            account["options"]["memo_key"] = str(pub)
+            op = operations.Account_update(
+                **{
+                    "fee": {"amount": 0, "asset_id": "1.3.0"},
+                    "account": account["id"],
+                    "new_options": account["options"],
+                    "extensions": {},
+                    "prefix": self.prefix,
+                }
+            )
+            return self.finalizeOp(op, account["name"], "active", **kwargs)
+        return pub
+
     # -------------------------------------------------------------------------
     #  Approval and Disapproval of witnesses, workers, committee, and proposals
     # -------------------------------------------------------------------------
@@ -1149,6 +1235,119 @@ class BitShares(AbstractGrapheneChain):
             }
         )
         return self.finalizeOp(op, account["name"], "active", **kwargs)
+
+    def create_witness_pq(self, account, url, key, **kwargs):
+        """
+        Create a witness with a post-quantum signing key (Spec 13.1).
+
+        ``key`` must be a PQ public key (a ``PublicKeyVariant``, a PQ base58
+        string such as ``BTSMLD...``/``BTSLHS...``, or a ``(type, data)``
+        pair). It is recorded as the witness's ``new_signing_key`` so blocks
+        are produced with the PQ signing key.
+
+        :param str account: Account to register as a witness
+        :param str url: Witness URL
+        :param str key: PQ public key used for block signing
+        """
+        if not account:
+            if "default_account" in self.config:
+                account = self.config["default_account"]
+        if not account:
+            raise ValueError("You need to provide an account")
+        account = Account(account, blockchain_instance=self)
+        from bitsharesbase.pq.variants import PublicKeyVariant
+
+        if not isinstance(key, PublicKeyVariant):
+            key = PublicKeyVariant.from_public_key_string(key)
+        op = {
+            "fee": {"amount": 0, "asset_id": "1.3.0"},
+            "witness_account": account["id"],
+            "new_url": url,
+            "new_signing_key": key.to_public_key_string(),
+            "prefix": self.prefix,
+        }
+        return self.finalizeOp(op, account["name"], "active", **kwargs)
+
+    def update_witness_pq(self, witness_identifier, url=None, key=None, **kwargs):
+        """
+        Update a witness, switching its signing key to a PQ key (Spec 13.1).
+
+        Mirrors :meth:`update_witness` but ``key`` is a post-quantum public
+        key (``PublicKeyVariant`` or PQ base58 string). Blocks produced after
+        this update are signed with the PQ signing key.
+
+        :param str witness_identifier: Identifier for the witness
+        :param str url: New URL for the witness
+        :param str key: PQ public key for block signing
+        """
+        witness = Witness(witness_identifier)
+        account = witness.account
+        from bitsharesbase.pq.variants import PublicKeyVariant
+
+        if key is not None and not isinstance(key, PublicKeyVariant):
+            key = PublicKeyVariant.from_public_key_string(key)
+        op = operations.Witness_update(
+            **{
+                "fee": {"amount": 0, "asset_id": "1.3.0"},
+                "prefix": self.prefix,
+                "witness": witness["id"],
+                "witness_account": account["id"],
+                "new_url": url,
+                "new_signing_key": key.to_public_key_string()
+                if key is not None
+                else None,
+            }
+        )
+        return self.finalizeOp(op, account["name"], "active", **kwargs)
+
+    # ==================== PQ Discovery API (BSIP-137/140/144) ====================
+
+    def get_pq_migration_stats(self, **kwargs):
+        """
+        Get PQ migration statistics (Gate G2 metric).
+
+        Returns counts and total weight for each authority class:
+        - classical_only: only secp256k1 keys
+        - mixed:          both classical and PQ keys
+        - pq_only:        only PQ keys (counts toward Gate G2)
+        - and_hybrid:     both required together (counts toward Gate G2)
+
+        :return: dict with counts, values, and gate_g2_migrated_value
+        :rtype: dict
+        """
+        return self.rpc.get_pq_migration_stats(**kwargs)
+
+    def get_required_signatures_pq(self, trx, available_keys, **kwargs):
+        """
+        Get the subset of available PQ keys that must sign the transaction.
+
+        :param dict trx: Signed transaction to analyze
+        :param list available_keys: PQ public keys the client can sign with
+        :return: Subset of available_keys that must sign
+        :rtype: list
+        """
+        return self.rpc.get_required_signatures_pq(trx, available_keys, **kwargs)
+
+    def get_potential_signatures_pq(self, trx, **kwargs):
+        """
+        Get every PQ key that could possibly sign the transaction.
+
+        :param dict trx: Signed transaction to analyze
+        :return: List of PQ public keys that could sign
+        :rtype: list
+        """
+        return self.rpc.get_potential_signatures_pq(trx, **kwargs)
+
+    def verify_account_authority_pq(self, account_name_or_id, signers, **kwargs):
+        """
+        Verify that PQ public keys have enough authority for an account.
+
+        :param str account_name_or_id: Name or ID of account to check
+        :param list signers: PQ public keys to verify
+        :return: True if signers have enough authority
+        :rtype: bool
+        """
+        return self.rpc.verify_account_authority_pq(account_name_or_id, signers, **kwargs)
 
     def reserve(self, amount, account=None, **kwargs):
         """
