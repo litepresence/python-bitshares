@@ -36,6 +36,60 @@ DOMAIN_PREFIX = b"BTS-PQ-v1"
 ROLES = ("owner", "active", "memo")
 
 
+# Entropy floor bits (NIST SP 800-63B): high tier requires 80 bits,
+# light tier requires 60 bits.
+ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS = 60
+ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS = 80
+
+# Minimum password length for light tier.
+ARGON2ID_LIGHT_TIER_MIN_LENGTH = 12
+
+
+def _entropy_estimate(password: str) -> float:
+    """Heuristic entropy estimate in bits (NIST SP 800-63B inspired).
+
+    Counts the character classes present in the password and sums
+    log2(class_size) for each, then multiplies by min(length, 16) to
+    cap the contribution of very long passwords with few classes.
+
+    Character classes:
+        lowercase  -> 26
+        uppercase  -> 26
+        digits     -> 10
+        symbols    -> 32 (printable ASCII minus alphanumeric)
+    """
+    if not password:
+        return 0.0
+
+    has_lower = any(c.islower() for c in password)
+    has_upper = any(c.isupper() for c in password)
+    has_digit = any(c.isdigit() for c in password)
+    has_symbol = any(not c.isalnum() for c in password)
+
+    class_bits = 0.0
+    if has_lower:
+        class_bits += __import__("math").log2(26)
+    if has_upper:
+        class_bits += __import__("math").log2(26)
+    if has_digit:
+        class_bits += __import__("math").log2(10)
+    if has_symbol:
+        class_bits += __import__("math").log2(32)
+
+    length = min(len(password), 16)
+    return class_bits * length
+
+
+def entropy_meets_floor(password: str, floor_bits: int) -> bool:
+    """Return True if ``password`` meets the entropy floor.
+
+    Uses a heuristic estimate (character classes present) per NIST SP 800-63B.
+    Not a cryptographically rigorous measure, but sufficient to reject
+    trivially weak passwords.
+    """
+    return _entropy_estimate(password) >= floor_bits
+
+
 def _encode_varuint(value: int) -> bytes:
     """Minimal unsigned LEB128 varuint encoding for account_index."""
     if value < 0:
@@ -98,11 +152,33 @@ def derive_pq_seeds(
     chain_id: bytes,
     account_index: int,
     role: str,
+    entropy_floor_bits: Optional[int] = None,
 ) -> PQKeySeeds:
-    """Derive the deterministic ML-DSA / ML-KEM seeds for a role."""
+    """Derive the deterministic ML-DSA / ML-KEM seeds for a role.
+
+    Optionally enforces an entropy floor on the brainkey (NIST SP 800-63B).
+    If ``entropy_floor_bits`` is provided and the brainkey's estimated entropy
+    is below it, a ``ValueError`` is raised before key derivation.
+    """
+    if entropy_floor_bits is not None:
+        try:
+            brainkey_str = brainkey_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            brainkey_str = brainkey_bytes.decode("latin-1")
+        if not entropy_meets_floor(brainkey_str, entropy_floor_bits):
+            raise ValueError(
+                f"Brainkey entropy below {entropy_floor_bits} bits floor. "
+                "Choose a stronger passphrase."
+            )
+    backend = get_backend()
+    info = derive_role_info(account_index, role)
     return PQKeySeeds(
-        mldsa_seed=derive_mldsa_seed(brainkey_bytes, chain_id, account_index, role),
-        mlkem_seed=derive_mlkem_seed(brainkey_bytes, chain_id, account_index, role),
+        mldsa_seed=backend.hkdf_sha384(
+            ikm=brainkey_bytes, salt=chain_id, info=info, length=32
+        ),
+        mlkem_seed=backend.hkdf_sha384(
+            ikm=brainkey_bytes, salt=chain_id, info=info, length=64
+        ),
     )
 
 
