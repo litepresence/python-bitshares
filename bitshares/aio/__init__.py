@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 from .bitshares import BitShares
 
-
 __all__ = [
     "bitshares",
     "account",

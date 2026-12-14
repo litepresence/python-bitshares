@@ -124,7 +124,10 @@ class Argon2idParams:
         object.__setattr__(self, "tier", normalize_tier(self.tier))
         if self.memory_cost < 65536:
             raise ValueError("memory_cost must be >= 65536 KiB (64 MiB)")
-        if self.tier == ARGON2ID_TIER_HIGH and self.memory_cost < ARGON2ID_HIGH_MEMORY_FLOOR:
+        if (
+            self.tier == ARGON2ID_TIER_HIGH
+            and self.memory_cost < ARGON2ID_HIGH_MEMORY_FLOOR
+        ):
             raise ValueError(
                 "high tier memory_cost must be >= %d KiB (256 MiB)"
                 % ARGON2ID_HIGH_MEMORY_FLOOR

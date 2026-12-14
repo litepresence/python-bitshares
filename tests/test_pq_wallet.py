@@ -145,7 +145,9 @@ class TestWalletV2(unittest.TestCase):
 
     def test_high_tier_wallet_uses_256_mib(self):
         path = self._path("wallet-high.json")
-        w = WalletV2.create("correct passphrase", path=path, account="alice", tier="high")
+        w = WalletV2.create(
+            "correct passphrase", path=path, account="alice", tier="high"
+        )
         self.assertEqual(w.tier, "high")
         self.assertEqual(w._kdf_params.memory_cost, 262144)
         with open(path) as f:
@@ -169,8 +171,10 @@ class TestWalletV2(unittest.TestCase):
 class TestWalletV2ImportV1(unittest.TestCase):
     def test_import_v1_from_mock_store(self):
         v1 = MockV1Store(
-            {TEST_PUBKEY.to_public_key_string(): TEST_WIF,
-             TEST_PUBKEY_2.to_public_key_string(): TEST_WIF_2}
+            {
+                TEST_PUBKEY.to_public_key_string(): TEST_WIF,
+                TEST_PUBKEY_2.to_public_key_string(): TEST_WIF_2,
+            }
         )
         with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
             path = f.name

@@ -131,11 +131,15 @@ class TestComputeSchemeStatus(unittest.TestCase):
         self.assertTrue(status["sha256_commitment"])
 
     def test_with_emergency_sunset(self):
-        params = {"extensions": {"value": {
-            "disabled_pq_schemes": 0,
-            "pq_emergency_sunset": True,
-            "pq_serialization_active": True,
-        }}}
+        params = {
+            "extensions": {
+                "value": {
+                    "disabled_pq_schemes": 0,
+                    "pq_emergency_sunset": True,
+                    "pq_serialization_active": True,
+                }
+            }
+        }
         status = compute_scheme_status(params)
         self.assertTrue(status["emergency_sunset"])
         self.assertTrue(status["serialization_active"])
@@ -184,11 +188,15 @@ class TestParseAnchorStatus(unittest.TestCase):
     """parse_anchor_status handles bare hex, {value: ...}, Uint8Array, absent anchor."""
 
     def test_bare_hex_anchor(self):
-        header = {"state_anchor": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"}
+        header = {
+            "state_anchor": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+        }
         result = parse_anchor_status(header, 12345)
         self.assertTrue(result["active"])
-        self.assertEqual(result["latest_anchor"],
-                         "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2")
+        self.assertEqual(
+            result["latest_anchor"],
+            "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        )
         self.assertEqual(result["anchor_block"], 12345)
         self.assertEqual(result["source"], "block_header")
 

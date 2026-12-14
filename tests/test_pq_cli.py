@@ -60,9 +60,7 @@ def _full_payload(recipient_ek, message=b"hello PQ memo"):
     context = hashlib.sha384(
         b"BTS-PQ-memo-v1-pq" + sender_ek + recipient_ek + ciphertext
     ).digest()
-    key = backend.hkdf_sha384(
-        ikm=shared_secret, salt=b"", info=context, length=32
-    )
+    key = backend.hkdf_sha384(ikm=shared_secret, salt=b"", info=context, length=32)
     nonce = os.urandom(AES_GCM_NONCE_LEN)
     plaintext = hashlib.sha256(message).digest()[:4] + message
     ct_and_tag = backend.aes_gcm_encrypt(key, nonce, plaintext)
@@ -122,9 +120,7 @@ class TestCLIPQMemo(unittest.TestCase):
 
         # build full payload and decode
         payload = _full_payload(ek)
-        ns2 = argparse.Namespace(
-            payload=payload.hex(), to_dk=dk.hex(), to_ek=ek.hex()
-        )
+        ns2 = argparse.Namespace(payload=payload.hex(), to_dk=dk.hex(), to_ek=ek.hex())
         buf2 = StringIO()
         with contextlib.redirect_stdout(buf2):
             rc2 = cmd_pq_memo_decode(ns2)

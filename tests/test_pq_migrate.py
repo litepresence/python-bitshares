@@ -54,9 +54,7 @@ class TestAccountMigratePqRegistration(unittest.TestCase):
             "active": {
                 "weight_threshold": 1,
                 "account_auths": [],
-                "key_auths": [
-                    _make_pq_key_variant(KEY_TYPE_MLDSA_65, "02" * 1952)
-                ],
+                "key_auths": [_make_pq_key_variant(KEY_TYPE_MLDSA_65, "02" * 1952)],
             },
             "new_memo_key": _make_pq_key_variant(KEY_TYPE_MLDSA_87, "03" * 2592),
             "migrate_address_auths": False,
@@ -66,7 +64,9 @@ class TestAccountMigratePqRegistration(unittest.TestCase):
         self.assertEqual(wrapped.id, op_id)
         self.assertEqual(wrapped.name, "account_migrate_pq")
         # Operation.__bytes__ prefixes the op id (varint) to the op bytes.
-        self.assertEqual(bytes(wrapped), varint(op_id) + bytes(Account_migrate_pq(dict(raw))))
+        self.assertEqual(
+            bytes(wrapped), varint(op_id) + bytes(Account_migrate_pq(dict(raw)))
+        )
 
 
 class TestAccountMigratePqSerialization(unittest.TestCase):
@@ -77,20 +77,14 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
             "weight_threshold": 1,
             "account_auths": [],
             "key_auths": [
-                _make_key_auth(
-                    _make_pq_key_variant(KEY_TYPE_MLDSA_87, "01" * 2592), 1
-                ),
-                _make_key_auth(
-                    _make_pq_key_variant(KEY_TYPE_MLDSA_65, "02" * 1952), 2
-                ),
+                _make_key_auth(_make_pq_key_variant(KEY_TYPE_MLDSA_87, "01" * 2592), 1),
+                _make_key_auth(_make_pq_key_variant(KEY_TYPE_MLDSA_65, "02" * 1952), 2),
             ],
         },
         "active": {
             "weight_threshold": 1,
             "account_auths": [],
-            "key_auths": [
-                _make_pq_key_variant(KEY_TYPE_MLDSA_87, "03" * 2592)
-            ],
+            "key_auths": [_make_pq_key_variant(KEY_TYPE_MLDSA_87, "03" * 2592)],
         },
         "new_memo_key": _make_pq_key_variant(KEY_TYPE_MLDSA_87, "04" * 2592),
         "migrate_address_auths": False,
@@ -137,9 +131,7 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
                     "account_auths": [],
                     "key_auths": [
                         [
-                            PublicKeyVariant(
-                                (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592)
-                            ),
+                            PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592)),
                             1,
                         ],
                     ],

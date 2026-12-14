@@ -35,14 +35,12 @@ class Testcases(unittest.TestCase):
 
         # blockchain dict init
         amount = Amount(
-            {"amount": 1 * 10 ** self.precision, "asset_id": self.asset["id"]}
+            {"amount": 1 * 10**self.precision, "asset_id": self.asset["id"]}
         )
         self.dotest(amount, 1, self.symbol)
 
         # API dict init
-        amount = Amount(
-            {"amount": 1.3 * 10 ** self.precision, "asset": self.asset["id"]}
-        )
+        amount = Amount({"amount": 1.3 * 10**self.precision, "asset": self.asset["id"]})
         self.dotest(amount, 1.3, self.symbol)
 
         # Asset as symbol
@@ -84,7 +82,7 @@ class Testcases(unittest.TestCase):
         amount = Amount("1", self.symbol)
         self.assertEqual(
             amount.json(),
-            {"asset_id": self.asset["id"], "amount": 1 * 10 ** self.precision},
+            {"asset_id": self.asset["id"], "amount": 1 * 10**self.precision},
         )
 
     def test_string(self):
@@ -175,14 +173,14 @@ class Testcases(unittest.TestCase):
 
     def test_pow(self):
         a1 = Amount(15, self.symbol)
-        self.dotest(a1 ** 3, 15 ** 3, self.symbol)
-        self.dotest(a1 ** 2, 15 ** 2, self.symbol)
+        self.dotest(a1**3, 15**3, self.symbol)
+        self.dotest(a1**2, 15**2, self.symbol)
         with self.assertRaises(Exception):
             a1 ** Amount(1, asset=self.asset2)
         # inline
         a2 = a1.copy()
         a2 **= 3
-        self.dotest(a2, 15 ** 3, self.symbol)
+        self.dotest(a2, 15**3, self.symbol)
         with self.assertRaises(Exception):
             a1 **= Amount(2, asset=self.asset2)
 

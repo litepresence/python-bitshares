@@ -27,7 +27,6 @@ from .htlc import Htlc
 from .market import Market
 from ..bitshares import BitShares as SyncBitShares
 
-
 log = logging.getLogger(__name__)
 
 
@@ -126,7 +125,7 @@ class BitShares(AbstractGrapheneChain, SyncBitShares):
         additional_active_accounts=None,
         proxy_account="proxy-to-self",
         storekeys=True,
-        **kwargs
+        **kwargs,
     ):
         """
         Create new account on BitShares.
@@ -325,7 +324,7 @@ class BitShares(AbstractGrapheneChain, SyncBitShares):
         permission="active",
         account=None,
         threshold=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Give additional access to an account by some other public key or account.
@@ -1125,7 +1124,7 @@ class BitShares(AbstractGrapheneChain, SyncBitShares):
         blacklist_markets=None,
         bitasset_options=None,
         account=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Create a new asset.
@@ -1280,7 +1279,7 @@ class BitShares(AbstractGrapheneChain, SyncBitShares):
         payment_type="vesting",
         pay_vesting_period_days=0,
         account=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Create a worker.
@@ -1493,7 +1492,7 @@ class BitShares(AbstractGrapheneChain, SyncBitShares):
         hash_type="ripemd160",
         account=None,
         expiration=60 * 60,
-        **kwargs
+        **kwargs,
     ):
         import hashlib
         from binascii import hexlify

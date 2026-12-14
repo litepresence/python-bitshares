@@ -73,17 +73,23 @@ class AbstractPQBackend(ABC):
         """Sign ``message`` with ML-DSA-87 secret key ``sk`` under ``context``."""
 
     @abstractmethod
-    def mldsa_verify(self, pk: bytes, message: bytes, signature: bytes, context: bytes = b"") -> bool:
+    def mldsa_verify(
+        self, pk: bytes, message: bytes, signature: bytes, context: bytes = b""
+    ) -> bool:
         """Verify an ML-DSA-87 signature. Returns ``True`` on success."""
 
     # ---- Symmetric encryption (AES-256-GCM) -----------------------------
 
     @abstractmethod
-    def aes_gcm_encrypt(self, key: bytes, nonce: bytes, plaintext: bytes) -> tuple[bytes, bytes]:
+    def aes_gcm_encrypt(
+        self, key: bytes, nonce: bytes, plaintext: bytes
+    ) -> tuple[bytes, bytes]:
         """AES-256-GCM encrypt. Returns ``(ciphertext, tag)``."""
 
     @abstractmethod
-    def aes_gcm_decrypt(self, key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes) -> bytes:
+    def aes_gcm_decrypt(
+        self, key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes
+    ) -> bytes:
         """AES-256-GCM decrypt and verify. Raises on authentication failure."""
 
     # ---- Key derivation -------------------------------------------------

@@ -38,7 +38,9 @@ class LibOQSBackend(AbstractPQBackend):
             raise BackendUnavailable("liboqs-python is not installed")
         import cryptography
 
-        self._version = "liboqs-python + pyca/cryptography %s" % cryptography.__version__
+        self._version = (
+            "liboqs-python + pyca/cryptography %s" % cryptography.__version__
+        )
 
     @property
     def version(self) -> str:
@@ -76,7 +78,9 @@ class LibOQSBackend(AbstractPQBackend):
             sig.import_secret_key(sk)
             return sig.sign(message)
 
-    def mldsa_verify(self, pk: bytes, message: bytes, signature: bytes, context: bytes = b"") -> bool:
+    def mldsa_verify(
+        self, pk: bytes, message: bytes, signature: bytes, context: bytes = b""
+    ) -> bool:
         with _oqs.Signature("ML-DSA-87") as sig:
             try:
                 return sig.verify(message, signature, pk)
@@ -85,12 +89,16 @@ class LibOQSBackend(AbstractPQBackend):
 
     # ---- AES-256-GCM -----------------------------------------------------
 
-    def aes_gcm_encrypt(self, key: bytes, nonce: bytes, plaintext: bytes) -> tuple[bytes, bytes]:
+    def aes_gcm_encrypt(
+        self, key: bytes, nonce: bytes, plaintext: bytes
+    ) -> tuple[bytes, bytes]:
         aesgcm = _AESGCM(key)
         ct_and_tag = aesgcm.encrypt(nonce, plaintext, None)
         return ct_and_tag[:-16], ct_and_tag[-16:]
 
-    def aes_gcm_decrypt(self, key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes) -> bytes:
+    def aes_gcm_decrypt(
+        self, key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes
+    ) -> bytes:
         aesgcm = _AESGCM(key)
         return aesgcm.decrypt(nonce, ciphertext + tag, None)
 

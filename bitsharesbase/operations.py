@@ -50,7 +50,6 @@ from .objects import (
 )
 from .operationids import operations
 
-
 default_prefix = "BTS"
 class_idmap = {}
 class_namemap = {}
@@ -1259,15 +1258,27 @@ class Account_migrate_pq(GrapheneObject):
                             ("account", ObjectId(kwargs["account"], "account")),
                             (
                                 "owner",
-                                Optional(Permission(kwargs["owner"])) if kwargs.get("owner") else Optional(None),
+                                (
+                                    Optional(Permission(kwargs["owner"]))
+                                    if kwargs.get("owner")
+                                    else Optional(None)
+                                ),
                             ),
                             (
                                 "active",
-                                Optional(Permission(kwargs["active"])) if kwargs.get("active") else Optional(None),
+                                (
+                                    Optional(Permission(kwargs["active"]))
+                                    if kwargs.get("active")
+                                    else Optional(None)
+                                ),
                             ),
                             (
                                 "new_memo_key",
-                                Optional(PublicKeyVariant(kwargs["new_memo_key"])) if kwargs.get("new_memo_key") else Optional(None),
+                                (
+                                    Optional(PublicKeyVariant(kwargs["new_memo_key"]))
+                                    if kwargs.get("new_memo_key")
+                                    else Optional(None)
+                                ),
                             ),
                             (
                                 "migrate_address_auths",
@@ -1277,9 +1288,11 @@ class Account_migrate_pq(GrapheneObject):
                                 "address_keys",
                                 Array(
                                     [
-                                        PublicKeyWeightPair(entry[0], entry[1])
-                                        if isinstance(entry, (tuple, list))
-                                        else PublicKeyWeightPair(entry, 1)
+                                        (
+                                            PublicKeyWeightPair(entry[0], entry[1])
+                                            if isinstance(entry, (tuple, list))
+                                            else PublicKeyWeightPair(entry, 1)
+                                        )
                                         for entry in kwargs.get("address_keys", [])
                                     ]
                                 ),

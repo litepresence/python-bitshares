@@ -67,8 +67,9 @@ class DepositParser:
     def __init__(self, registry_client: Optional[RegistryClient] = None):
         self.registry_client = registry_client
 
-    def parse_deposit(self, operation: dict, block_num: int,
-                      trx_id: str) -> ParsedDeposit:
+    def parse_deposit(
+        self, operation: dict, block_num: int, trx_id: str
+    ) -> ParsedDeposit:
         """Parse a transfer operation into a deposit record."""
         # Determine which field holds the recipient
         to_account = operation.get("to") or operation.get("to_account")
@@ -134,12 +135,17 @@ class WithdrawalBuilder:
     def __init__(self, registry_client: Optional[RegistryClient] = None):
         self.registry_client = registry_client
 
-    def build_withdrawal(self, from_account: str, to_account: str,
-                         amount: int, asset: str,
-                         memo: Optional[str] = None,
-                         memo_key: Optional[str] = None,
-                         authority: Optional[dict] = None,
-                         fee: int = 0) -> WithdrawalRequest:
+    def build_withdrawal(
+        self,
+        from_account: str,
+        to_account: str,
+        amount: int,
+        asset: str,
+        memo: Optional[str] = None,
+        memo_key: Optional[str] = None,
+        authority: Optional[dict] = None,
+        fee: int = 0,
+    ) -> WithdrawalRequest:
         """Build a withdrawal request with optional PQ memo."""
         # Resolve PQ memo key from registry if not provided
         if memo_key is None and self.registry_client:
@@ -170,16 +176,25 @@ class WithdrawalBuilder:
             fee=fee,
         )
 
-    def to_transaction_dict(self, withdrawal: WithdrawalRequest,
-                            private_key_wif: str) -> dict:
+    def to_transaction_dict(
+        self, withdrawal: WithdrawalRequest, private_key_wif: str
+    ) -> dict:
         """Serialize a withdrawal request to a transaction dict for signing."""
         tx = {
-            "operations": [[0, {  # transfer operation
-                "fee": {"amount": withdrawal.fee, "asset_id": "1.3.0"},
-                "from": withdrawal.from_account,
-                "to": withdrawal.to_account,
-                "amount": {"amount": withdrawal.amount, "asset_id": withdrawal.asset},
-            }]],
+            "operations": [
+                [
+                    0,
+                    {  # transfer operation
+                        "fee": {"amount": withdrawal.fee, "asset_id": "1.3.0"},
+                        "from": withdrawal.from_account,
+                        "to": withdrawal.to_account,
+                        "amount": {
+                            "amount": withdrawal.amount,
+                            "asset_id": withdrawal.asset,
+                        },
+                    },
+                ]
+            ],
             "signatures": [],
         }
 

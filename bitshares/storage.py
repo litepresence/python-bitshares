@@ -9,7 +9,6 @@ from graphenestorage import (
     SqlitePlainKeyStore,
 )
 
-
 url = "wss://api.bts.mobi"
 SqliteConfigurationStore.setdefault("node", url)
 SqliteConfigurationStore.setdefault("order-expiration", 356 * 24 * 60 * 60)

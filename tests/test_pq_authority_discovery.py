@@ -60,9 +60,12 @@ def make_authority(
 class TestVerifyAccountAuthority(unittest.TestCase):
     """verify_account_authority returns True when signers satisfy threshold."""
 
-    def _auth_account(self, weight_threshold: int = 1,
-                      key_auths: list | None = None,
-                      pq_key_auths: list | None = None) -> dict:
+    def _auth_account(
+        self,
+        weight_threshold: int = 1,
+        key_auths: list | None = None,
+        pq_key_auths: list | None = None,
+    ) -> dict:
         """Build an account dict with an active authority containing PQ keys."""
         return {
             "id": "1.2.1",
@@ -140,9 +143,7 @@ class TestRequiredSignaturesPQ(unittest.TestCase):
             weight_threshold=1,
             pq_key_auths=[[mldsa_key(0x01), 1], [mldsa_key(0x02), 1]],
         )
-        result = required_signatures_pq(
-            auth, [mldsa_key(0x01), mldsa_key(0x02)]
-        )
+        result = required_signatures_pq(auth, [mldsa_key(0x01), mldsa_key(0x02)])
         self.assertEqual(len(result["pq"]), 1)
 
     def test_both_keys_required_for_threshold_two(self):
@@ -151,9 +152,7 @@ class TestRequiredSignaturesPQ(unittest.TestCase):
             weight_threshold=2,
             pq_key_auths=[[mldsa_key(0x01), 1], [mldsa_key(0x02), 1]],
         )
-        result = required_signatures_pq(
-            auth, [mldsa_key(0x01), mldsa_key(0x02)]
-        )
+        result = required_signatures_pq(auth, [mldsa_key(0x01), mldsa_key(0x02)])
         self.assertEqual(len(result["pq"]), 2)
 
     def test_unavailable_key_not_returned(self):

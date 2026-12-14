@@ -37,11 +37,11 @@ from bitsharesbase.pq.variants import KEY_TYPE_MLDSA_87, PublicKeyVariant
 #   address_auths:    00 (empty map)
 CLASSICAL_ONLY_HEX = (
     "01000000"  # weight_threshold = 1
-    + "00"       # account_auths: empty map
-    + "01"       # key_auths: 1 entry
+    + "00"  # account_auths: empty map
+    + "01"  # key_auths: 1 entry
     + "42" * 33  # key: 33 bytes of 0x42
-    + "0100"     # weight = 1 (uint16 LE)
-    + "00"       # address_auths: empty map
+    + "0100"  # weight = 1 (uint16 LE)
+    + "00"  # address_auths: empty map
 )
 
 # PQ-gated authority (current format): weight_threshold=1,
@@ -53,13 +53,13 @@ CLASSICAL_ONLY_HEX = (
 #   pq_key_auths:     01 [00][43*2592] 01 00
 PQ_GATED_HEX = (
     "01000000"  # weight_threshold = 1
-    + "00"        # account_auths: empty map
-    + "00"        # key_auths: empty map
-    + "00"        # address_auths: empty map
-    + "01"        # pq_key_auths: 1 entry
-    + "00"        # PQ key tag = 0 (ML-DSA-87)
+    + "00"  # account_auths: empty map
+    + "00"  # key_auths: empty map
+    + "00"  # address_auths: empty map
+    + "01"  # pq_key_auths: 1 entry
+    + "00"  # PQ key tag = 0 (ML-DSA-87)
     + "43" * 2592  # PQ key data: 2592 bytes of 0x43
-    + "0100"      # weight = 1 (uint16 LE)
+    + "0100"  # weight = 1 (uint16 LE)
 )
 
 
@@ -77,9 +77,7 @@ class TestAuthorityWireBytes(unittest.TestCase):
 
     def test_pq_gated_authority_wire_bytes(self):
         """PQ-gated authority serializes to expected hex in current format."""
-        pk = PublicKeyVariant(
-            (KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592)
-        )
+        pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592))
         with pq_format(PQ_FORMAT_CURRENT):
             auth = Permission(
                 weight_threshold=1,
@@ -103,9 +101,7 @@ class TestAuthorityWireBytes(unittest.TestCase):
 
     def test_pq_keys_refused_in_legacy_format(self):
         """PQ keys must not be silently dropped in legacy format."""
-        pk = PublicKeyVariant(
-            (KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592)
-        )
+        pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592))
         with self.assertRaises(ValueError):
             Permission(
                 weight_threshold=1,

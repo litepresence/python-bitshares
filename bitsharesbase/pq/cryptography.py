@@ -91,7 +91,9 @@ class CryptographyBackend(AbstractPQBackend):
         private_key = _mldsa.MLDSA87PrivateKey.from_seed_bytes(sk)
         return private_key.sign(message, context)
 
-    def mldsa_verify(self, pk: bytes, message: bytes, signature: bytes, context: bytes = b"") -> bool:
+    def mldsa_verify(
+        self, pk: bytes, message: bytes, signature: bytes, context: bytes = b""
+    ) -> bool:
         public_key = _mldsa.MLDSA87PublicKey.from_public_bytes(pk)
         try:
             public_key.verify(signature, message, context)
@@ -101,13 +103,17 @@ class CryptographyBackend(AbstractPQBackend):
 
     # ---- AES-256-GCM -----------------------------------------------------
 
-    def aes_gcm_encrypt(self, key: bytes, nonce: bytes, plaintext: bytes) -> tuple[bytes, bytes]:
+    def aes_gcm_encrypt(
+        self, key: bytes, nonce: bytes, plaintext: bytes
+    ) -> tuple[bytes, bytes]:
         aesgcm = _AESGCM(key)
         ct_and_tag = aesgcm.encrypt(nonce, plaintext, None)
         # cryptography returns ciphertext || tag concatenated.
         return ct_and_tag[:-16], ct_and_tag[-16:]
 
-    def aes_gcm_decrypt(self, key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes) -> bytes:
+    def aes_gcm_decrypt(
+        self, key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes
+    ) -> bytes:
         aesgcm = _AESGCM(key)
         return aesgcm.decrypt(nonce, ciphertext + tag, None)
 

@@ -85,8 +85,12 @@ class ExchangeConformanceRunner:
     operations.
     """
 
-    def __init__(self, sandbox_url: str, api_key: str,
-                 registry_client: Optional[RegistryClient] = None):
+    def __init__(
+        self,
+        sandbox_url: str,
+        api_key: str,
+        registry_client: Optional[RegistryClient] = None,
+    ):
         self.sandbox_url = sandbox_url
         self.api_key = api_key
         self.registry_client = registry_client
@@ -201,10 +205,15 @@ class ExchangeConformanceRunner:
         result = ConformanceResult(test_name="pq_memo_round_trip")
         try:
             from .memo import encode_memo, decode_memo_payload
+
             memo_key = b"\x01" * 1568  # ML-KEM-1024 encapsulation key
             original = "Test PQ memo message"
-            encrypted = encode_memo(recipient_ek=memo_key, message=original.encode("utf-8"))
-            decrypted = decode_memo_payload(encrypted, recipient_dk=memo_key, recipient_ek=memo_key)
+            encrypted = encode_memo(
+                recipient_ek=memo_key, message=original.encode("utf-8")
+            )
+            decrypted = decode_memo_payload(
+                encrypted, recipient_dk=memo_key, recipient_ek=memo_key
+            )
             if decrypted.decode("utf-8") == original:
                 result.passed = True
             else:
@@ -262,16 +271,11 @@ def main() -> int:
         description="WP-P3: Exchange conformance test-suite runner"
     )
     parser.add_argument(
-        "--sandbox-url", required=True,
-        help="Reference exchange sandbox URL"
+        "--sandbox-url", required=True, help="Reference exchange sandbox URL"
     )
+    parser.add_argument("--api-key", required=True, help="Sandbox API key")
     parser.add_argument(
-        "--api-key", required=True,
-        help="Sandbox API key"
-    )
-    parser.add_argument(
-        "--report", default="conformance_report.json",
-        help="Output report file path"
+        "--report", default="conformance_report.json", help="Output report file path"
     )
     args = parser.parse_args()
 

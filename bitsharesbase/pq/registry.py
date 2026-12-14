@@ -52,5 +52,6 @@ def _load_backend(name: str) -> AbstractPQBackend:
 
         return LibOQSBackend()
     raise BackendUnavailable(
-        "unknown PQ backend %r; use %s or %s" % (name, BACKEND_CRYPTOGRAPHY, BACKEND_LIBOQS)
+        "unknown PQ backend %r; use %s or %s"
+        % (name, BACKEND_CRYPTOGRAPHY, BACKEND_LIBOQS)
     )

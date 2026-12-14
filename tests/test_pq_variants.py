@@ -171,7 +171,11 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_65, data))
         s = pk.to_public_key_string()
         back = PublicKeyVariant.from_public_key_string(s)
-        self.assertEqual(back.type, KEY_TYPE_MLDSA_65, "BTSMLD65 must decode as ML-DSA-65, not ML-DSA-87")
+        self.assertEqual(
+            back.type,
+            KEY_TYPE_MLDSA_65,
+            "BTSMLD65 must decode as ML-DSA-65, not ML-DSA-87",
+        )
         self.assertNotEqual(back.type, KEY_TYPE_MLDSA_87)
 
     def test_all_pq_types_base58_round_trip(self):
@@ -223,8 +227,12 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         self.assertTrue(PublicKeyVariant((KEY_TYPE_MLDSA_87, b"\x00" * 2592)).is_pq())
         self.assertTrue(PublicKeyVariant((KEY_TYPE_MLDSA_65, b"\x00" * 1952)).is_pq())
         self.assertTrue(PublicKeyVariant((KEY_TYPE_SLH_DSA, b"\x00" * 64)).is_pq())
-        self.assertTrue(PublicKeyVariant((KEY_TYPE_SHA256_COMMITMENT, b"\x00" * 32)).is_pq())
-        self.assertTrue(SignatureVariant(KEY_TYPE_MLDSA_87, b"\x00" * 32, b"\x00" * 4627).is_pq())
+        self.assertTrue(
+            PublicKeyVariant((KEY_TYPE_SHA256_COMMITMENT, b"\x00" * 32)).is_pq()
+        )
+        self.assertTrue(
+            SignatureVariant(KEY_TYPE_MLDSA_87, b"\x00" * 32, b"\x00" * 4627).is_pq()
+        )
 
 
 if __name__ == "__main__":

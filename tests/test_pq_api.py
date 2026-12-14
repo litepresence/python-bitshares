@@ -42,8 +42,14 @@ def _mldsa65(key_byte=0x02):
 class PQAuthority(dict):
     """Convenience builder for an authority dict with PQ key auths."""
 
-    def __init__(self, weight_threshold=1, key_auths=None, pq_key_auths=None,
-                 account_auths=None, pq_hybrid=False):
+    def __init__(
+        self,
+        weight_threshold=1,
+        key_auths=None,
+        pq_key_auths=None,
+        account_auths=None,
+        pq_hybrid=False,
+    ):
         super().__init__(
             {
                 "weight_threshold": weight_threshold,
@@ -93,7 +99,10 @@ class TestPQApiSurface(unittest.TestCase):
             pq_key_auths=[[k1, 1], [k2, 1]],
         )
         result = tb.get_required_signatures_pq(auth)
-        self.assertEqual(sorted(result["pq"]), sorted([k1.to_public_key_string(), k2.to_public_key_string()]))
+        self.assertEqual(
+            sorted(result["pq"]),
+            sorted([k1.to_public_key_string(), k2.to_public_key_string()]),
+        )
 
     def test_get_required_signatures_pq_with_available_keys(self):
         tb = self._builder()
@@ -145,8 +154,12 @@ class TestPQApiSurface(unittest.TestCase):
             )
         }
         # A single key is not enough for threshold 2.
-        self.assertFalse(tb.verify_account_authority(account, [k1], permission="active"))
-        self.assertTrue(tb.verify_account_authority(account, [k1, k2], permission="active"))
+        self.assertFalse(
+            tb.verify_account_authority(account, [k1], permission="active")
+        )
+        self.assertTrue(
+            tb.verify_account_authority(account, [k1, k2], permission="active")
+        )
 
     def test_verify_account_authority_missing_permission_raises(self):
         tb = self._builder()
@@ -158,10 +171,10 @@ class TestPQApiSurface(unittest.TestCase):
         tb = self._builder()
         k1 = _mldsa87()
         k1_str = k1.to_public_key_string()
-        account = {
-            "active": PQAuthority(weight_threshold=1, pq_key_auths=[[k1, 1]])
-        }
-        self.assertTrue(tb.verify_account_authority(account, [k1_str], permission="active"))
+        account = {"active": PQAuthority(weight_threshold=1, pq_key_auths=[[k1, 1]])}
+        self.assertTrue(
+            tb.verify_account_authority(account, [k1_str], permission="active")
+        )
 
 
 if __name__ == "__main__":

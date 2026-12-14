@@ -108,7 +108,9 @@ class BitSharesNodeRPC(Api):
         """
         try:
             props = self.get_global_properties(**kwargs)
-            chain_params = props.get("parameters", {}) if isinstance(props, dict) else {}
+            chain_params = (
+                props.get("parameters", {}) if isinstance(props, dict) else {}
+            )
             account = kwargs.get("account")
             return compute_protection_status(chain_params, account)
         except Exception:
@@ -132,7 +134,9 @@ class BitSharesNodeRPC(Api):
         """
         try:
             props = self.get_global_properties(**kwargs)
-            chain_params = props.get("parameters", {}) if isinstance(props, dict) else {}
+            chain_params = (
+                props.get("parameters", {}) if isinstance(props, dict) else {}
+            )
             return compute_scheme_status(chain_params)
         except Exception:
             # Fall back to node RPC if local computation is not possible

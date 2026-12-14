@@ -129,14 +129,20 @@ def cmd_registry_format(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="bitshares-cli", description="BitShares PQ CLI")
+    parser = argparse.ArgumentParser(
+        prog="bitshares-cli", description="BitShares PQ CLI"
+    )
     sub = parser.add_subparsers(dest="command")
 
     # migrate
     p_migrate = sub.add_parser("migrate", help="build account_migrate_pq operation")
     p_migrate.add_argument("account")
-    p_migrate.add_argument("--owner-key", action="append", required=True, dest="owner_key")
-    p_migrate.add_argument("--active-key", action="append", required=True, dest="active_key")
+    p_migrate.add_argument(
+        "--owner-key", action="append", required=True, dest="owner_key"
+    )
+    p_migrate.add_argument(
+        "--active-key", action="append", required=True, dest="active_key"
+    )
     p_migrate.add_argument("--owner-threshold", type=int, default=1)
     p_migrate.add_argument("--active-threshold", type=int, default=1)
     p_migrate.add_argument("--fee-amount", type=int, default=0)
@@ -152,15 +158,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_encode.set_defaults(func=cmd_pq_memo_encode)
     p_decode = memo_sub.add_parser("decode", help="decrypt a memo (use --payload)")
     p_decode.add_argument("--payload", required=True, help="full memo payload hex")
-    p_decode.add_argument("--to-dk", required=True, help="recipient decapsulation key hex")
-    p_decode.add_argument("--to-ek", required=True, help="recipient encapsulation key hex")
+    p_decode.add_argument(
+        "--to-dk", required=True, help="recipient decapsulation key hex"
+    )
+    p_decode.add_argument(
+        "--to-ek", required=True, help="recipient encapsulation key hex"
+    )
     p_decode.set_defaults(func=cmd_pq_memo_decode)
     p_memo.set_defaults(func=cmd_pq_memo)
 
     # registry
     p_reg = sub.add_parser("registry", help="PQ key registry (BSIP-140)")
     reg_sub = p_reg.add_subparsers(dest="sub")
-    p_fmt = reg_sub.add_parser("format", help="format a registry entry as custom_operation")
+    p_fmt = reg_sub.add_parser(
+        "format", help="format a registry entry as custom_operation"
+    )
     p_fmt.add_argument("account")
     p_fmt.add_argument("pq_key", help="recipient BTSKEM key")
     p_fmt.add_argument("fingerprint")

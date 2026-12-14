@@ -49,6 +49,7 @@ WALLET_VERSION = 2
 # with WalletV2Error to prevent weak passphrase brute-force attacks.
 MIN_PASSPHRASE_LEN = 8
 
+
 def validate_passphrase(passphrase: str) -> None:
     """Reject passphrases that are too weak.
 
@@ -57,13 +58,10 @@ def validate_passphrase(passphrase: str) -> None:
     """
     if len(passphrase) < MIN_PASSPHRASE_LEN:
         raise WalletV2Error(
-            "passphrase too short: minimum %d characters required"
-            % MIN_PASSPHRASE_LEN
+            "passphrase too short: minimum %d characters required" % MIN_PASSPHRASE_LEN
         )
     if len(set(passphrase)) == 1:
-        raise WalletV2Error(
-            "passphrase too weak: all characters are identical"
-        )
+        raise WalletV2Error("passphrase too weak: all characters are identical")
 
 
 class WalletV2Error(Exception):
@@ -187,9 +185,7 @@ class WalletV2:
             raise WalletV2Error("no master key")
         pub = self._pub(public_key)
         nonce = os.urandom(12)
-        ct, tag = self.be.aes_gcm_encrypt(
-            self._master_key, nonce, wif.encode("utf8")
-        )
+        ct, tag = self.be.aes_gcm_encrypt(self._master_key, nonce, wif.encode("utf8"))
         self._keys[pub] = {"nonce": nonce.hex(), "ct": ct.hex(), "tag": tag.hex()}
 
     def get_private_key(self, public_key) -> str:

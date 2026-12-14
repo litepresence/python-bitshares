@@ -132,9 +132,7 @@ def derive_mldsa_seed(
         if len(extra_entropy) != 32:
             raise ValueError("extra_entropy must be 32 bytes")
         info = info + b"extra" + extra_entropy
-    return backend.hkdf_sha384(
-        ikm=brainkey_bytes, salt=chain_id, info=info, length=32
-    )
+    return backend.hkdf_sha384(ikm=brainkey_bytes, salt=chain_id, info=info, length=32)
 
 
 def derive_mlkem_seed(
@@ -156,9 +154,7 @@ def derive_mlkem_seed(
         if len(extra_entropy) != 32:
             raise ValueError("extra_entropy must be 32 bytes")
         info = info + b"extra" + extra_entropy
-    return backend.hkdf_sha384(
-        ikm=brainkey_bytes, salt=chain_id, info=info, length=64
-    )
+    return backend.hkdf_sha384(ikm=brainkey_bytes, salt=chain_id, info=info, length=64)
 
 
 @dataclass(frozen=True)
@@ -245,7 +241,10 @@ def derive_brainkey_pq_keys(
     material: dict[str, PQKeyMaterial] = {}
     for role in ROLES:
         seeds = derive_pq_seeds(
-            brainkey_bytes, chain_id, account_index, role,
+            brainkey_bytes,
+            chain_id,
+            account_index,
+            role,
             extra_entropy=extra_entropy,
         )
         _mldsa_sk, mldsa_pk = be.mldsa_keypair(seed=seeds.mldsa_seed)

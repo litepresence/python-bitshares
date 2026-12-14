@@ -33,7 +33,12 @@ PQ_SCHEMES = [
     {"tag": 0, "key": "mldsa87", "algorithm": "ML-DSA-87", "implemented": True},
     {"tag": 1, "key": "mldsa65", "algorithm": "ML-DSA-65", "implemented": False},
     {"tag": 2, "key": "slhdsa", "algorithm": "SLH-DSA", "implemented": True},
-    {"tag": 3, "key": "sha256_commitment", "algorithm": "SHA-256 commitment", "implemented": True},
+    {
+        "tag": 3,
+        "key": "sha256_commitment",
+        "algorithm": "SHA-256 commitment",
+        "implemented": True,
+    },
 ]
 
 
@@ -56,7 +61,11 @@ def _extensions_value(chain_parameters: Any) -> dict:
     if not isinstance(chain_parameters, dict):
         return {}
     extensions = chain_parameters.get("extensions", {})
-    if isinstance(extensions, dict) and "value" in extensions and isinstance(extensions["value"], dict):
+    if (
+        isinstance(extensions, dict)
+        and "value" in extensions
+        and isinstance(extensions["value"], dict)
+    ):
         return extensions["value"]
     if isinstance(extensions, dict):
         return extensions
@@ -99,7 +108,9 @@ def read_pq_parameters(chain_parameters: Any) -> dict:
         "emergency_sunset": bool(_pq_gated_value(value, "pq_emergency_sunset")),
         "disabled_schemes": _uint32(_pq_gated_value(value, "disabled_pq_schemes")),
         "authority_deadline": _uint32(_pq_gated_value(value, "pq_authority_deadline")),
-        "protected_profile_active": bool(_pq_gated_value(value, "pq_protected_profile_active")),
+        "protected_profile_active": bool(
+            _pq_gated_value(value, "pq_protected_profile_active")
+        ),
     }
 
 
@@ -164,7 +175,9 @@ def _normalize_profile(profile: Any) -> Optional[dict]:
     if isinstance(profile, dict):
         return {
             "owner_change_delay_sec": _uint32(profile.get("owner_change_delay_sec")),
-            "recovery_contest_period_sec": _uint32(profile.get("recovery_contest_period_sec")),
+            "recovery_contest_period_sec": _uint32(
+                profile.get("recovery_contest_period_sec")
+            ),
             "guardians": profile.get("guardians", []),
             "vault_mode": bool(profile.get("vault_mode")),
             "light_profile": bool(profile.get("light_profile")),
@@ -197,10 +210,15 @@ def compute_protection_status(chain_parameters: Any, account: Any = None) -> dic
         }
     """
     pq = read_pq_parameters(chain_parameters)
-    profile = _normalize_profile(
-        account.get("protected_profile") if isinstance(account, dict)
-        else getattr(account, "protected_profile", None) if account else None
-    ) if account else None
+    profile = (
+        _normalize_profile(
+            account.get("protected_profile")
+            if isinstance(account, dict)
+            else getattr(account, "protected_profile", None) if account else None
+        )
+        if account
+        else None
+    )
     account_id = None
     if account:
         if isinstance(account, dict):

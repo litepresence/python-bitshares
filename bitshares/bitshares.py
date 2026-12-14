@@ -25,7 +25,6 @@ from .witness import Witness
 from .worker import Worker
 from .htlc import Htlc
 
-
 # from .utils import formatTime
 
 log = logging.getLogger(__name__)
@@ -193,7 +192,7 @@ class BitShares(AbstractGrapheneChain):
         additional_active_accounts=None,
         proxy_account="proxy-to-self",
         storekeys=True,
-        **kwargs
+        **kwargs,
     ):
         """
         Create new account on BitShares.
@@ -410,7 +409,7 @@ class BitShares(AbstractGrapheneChain):
         permission="active",
         account=None,
         threshold=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Give additional access to an account by some other public key or account.
@@ -631,9 +630,11 @@ class BitShares(AbstractGrapheneChain):
             if account:
                 account = Account(account, blockchain_instance=self)
                 # Set memo_key to PQ encoding (not classical get_public_key())
-                account["options"]["memo_key"] = pq_key.to_kem_string() \
-                    if key.startswith(PREFIX_KEM) \
+                account["options"]["memo_key"] = (
+                    pq_key.to_kem_string()
+                    if key.startswith(PREFIX_KEM)
                     else pq_key.to_public_key_string()
+                )
                 op = operations.Account_update(
                     **{
                         "fee": {"amount": 0, "asset_id": "1.3.0"},
@@ -644,9 +645,11 @@ class BitShares(AbstractGrapheneChain):
                     }
                 )
                 return self.finalizeOp(op, account["name"], "active", **kwargs)
-            return pq_key.to_kem_string() \
-                if key.startswith(PREFIX_KEM) \
+            return (
+                pq_key.to_kem_string()
+                if key.startswith(PREFIX_KEM)
                 else pq_key.to_public_key_string()
+            )
 
         # Legacy WIF key
         priv = PrivateKey(key)
@@ -1358,7 +1361,9 @@ class BitShares(AbstractGrapheneChain):
         :return: True if signers have enough authority
         :rtype: bool
         """
-        return self.rpc.verify_account_authority_pq(account_name_or_id, signers, **kwargs)
+        return self.rpc.verify_account_authority_pq(
+            account_name_or_id, signers, **kwargs
+        )
 
     def reserve(self, amount, account=None, **kwargs):
         """
@@ -1408,7 +1413,7 @@ class BitShares(AbstractGrapheneChain):
         blacklist_markets=None,
         bitasset_options=None,
         account=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Create a new asset.
@@ -1563,7 +1568,7 @@ class BitShares(AbstractGrapheneChain):
         payment_type="vesting",
         pay_vesting_period_days=0,
         account=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Create a worker.
@@ -1681,7 +1686,7 @@ class BitShares(AbstractGrapheneChain):
         account_to_whitelist,
         lists=None,  # set of ['white'] and/or ['black']
         account=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Account whitelisting.
@@ -1783,7 +1788,7 @@ class BitShares(AbstractGrapheneChain):
         preimage=None,
         preimage_length=0,
         account=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Create an HTLC contract.
@@ -1985,7 +1990,7 @@ class BitShares(AbstractGrapheneChain):
         taker_fee_percent,
         withdrawal_fee_percent,
         account=None,
-        **kwargs
+        **kwargs,
     ):
         """
         Create a liquidity pool.

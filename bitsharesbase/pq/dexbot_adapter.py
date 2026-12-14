@@ -128,7 +128,9 @@ class PqMemoAdapter:
             return False
 
 
-def make_pq_memo_adapter(api, op_id: int, options: Optional[dict] = None) -> PqMemoAdapter:
+def make_pq_memo_adapter(
+    api, op_id: int, options: Optional[dict] = None
+) -> PqMemoAdapter:
     """Factory function to create a PqMemoAdapter.
 
     Convenience constructor for bot integration code.

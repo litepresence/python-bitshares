@@ -125,7 +125,7 @@ def create_asset(bitshares, default_account):
 
     def _create_asset(asset, precision):
         max_supply = (
-            1000000000000000 / 10 ** precision if precision > 0 else 1000000000000000
+            1000000000000000 / 10**precision if precision > 0 else 1000000000000000
         )
         bitshares.create_asset(asset, precision, max_supply, account=default_account)
 

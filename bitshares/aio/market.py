@@ -426,7 +426,7 @@ class Market(SyncMarket):
         killfill=False,
         account=None,
         returnOrderId=False,
-        **kwargs
+        **kwargs,
     ):
         """
         Places a buy order in a given market.
@@ -535,7 +535,7 @@ class Market(SyncMarket):
         killfill=False,
         account=None,
         returnOrderId=False,
-        **kwargs
+        **kwargs,
     ):
         """
         Places a sell order in a given market.

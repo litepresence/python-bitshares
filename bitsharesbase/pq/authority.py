@@ -167,9 +167,9 @@ def authority_class(authority) -> str:
 
 def authority_weight(authority) -> int:
     """64-bit sum of key and account weights (never wraps)."""
-    return sum(
-        weight for _key, weight in authority_key_auths(authority)
-    ) + sum(weight for _account, weight in authority_account_auths(authority))
+    return sum(weight for _key, weight in authority_key_auths(authority)) + sum(
+        weight for _account, weight in authority_account_auths(authority)
+    )
 
 
 def authority_satisfied(
@@ -207,9 +207,7 @@ def _select(authority, available_refs: Optional[set], greedy: bool = True) -> di
     entries = _key_auth_entries(authority)
     if available_refs is not None:
         entries = [
-            (key, weight)
-            for key, weight in entries
-            if key_ref(key) in available_refs
+            (key, weight) for key, weight in entries if key_ref(key) in available_refs
         ]
     threshold = int(_field(authority, "weight_threshold", 1) or 0)
     # Deterministic order: heaviest key first, then canonical key string.

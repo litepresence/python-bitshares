@@ -29,7 +29,6 @@ from .account import Address, PublicKey
 from .objecttypes import object_type
 from .operationids import operations
 
-
 default_prefix = "BTS"
 
 BlockId = Ripemd160
@@ -179,7 +178,9 @@ class Permission(GrapheneObject):
                 if isinstance(key, PublicKeyVariant):
                     pq_keys.append((key, Uint16(weight)))
                 else:
-                    classical_keys.append((PublicKey(key, prefix=prefix), Uint16(weight)))
+                    classical_keys.append(
+                        (PublicKey(key, prefix=prefix), Uint16(weight))
+                    )
 
             # Core stores these in flat_map, ordered by raw key bytes (the PQ
             # map by tag then bytes). Sort here so the encoder is deterministic.

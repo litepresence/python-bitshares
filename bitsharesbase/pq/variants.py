@@ -225,9 +225,7 @@ class PublicKeyVariant:
         if self.type == 0xFF:
             # KEM keys don't have a public key prefix; use KEM string encoding
             return self.to_kem_string()
-        prefix = (
-            PREFIX_BY_TYPE[self.type] if address_prefix is None else address_prefix
-        )
+        prefix = PREFIX_BY_TYPE[self.type] if address_prefix is None else address_prefix
         use_sha384 = True
         return _base58_check_encode(self._raw, prefix, use_sha384)
 
@@ -274,9 +272,7 @@ class PublicKeyVariant:
         # without going through TYPE_BY_PREFIX.
         prefix = PREFIX_KEM
         if not s.startswith(prefix):
-            raise ValueError(
-                "Expecting key to begin with %s, got %r" % (prefix, s)
-            )
+            raise ValueError("Expecting key to begin with %s, got %r" % (prefix, s))
         body = s[len(prefix) :]
         use_sha384 = True
         data = _base58_check_decode(body, use_sha384)

@@ -9,7 +9,6 @@ from .instance import BlockchainInstance
 from .market import Market
 from .price import FilledOrder, Order, UpdateCallOrder
 
-
 log = logging.getLogger(__name__)
 # logging.basicConfig(level=logging.DEBUG)
 
@@ -59,7 +58,7 @@ class Notify(Events, BlockchainInstance):
         on_account=None,
         on_market=None,
         keep_alive=25,
-        **kwargs
+        **kwargs,
     ):
         # Events
         super(Notify, self).__init__()

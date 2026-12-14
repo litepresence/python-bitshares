@@ -112,7 +112,7 @@ class BitSharesWebsocket(Events):
         on_market=None,
         keep_alive=25,
         num_retries=-1,
-        **kwargs
+        **kwargs,
     ):
 
         self.num_retries = num_retries

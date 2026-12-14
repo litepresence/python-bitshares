@@ -102,9 +102,7 @@ class PQCustodyManager:
         """Retrieve stored custody keys for an account."""
         return self._custody_keys.get(account_name)
 
-    def sign_custody_transaction(
-        self, account_name: str, message: bytes
-    ) -> bytes:
+    def sign_custody_transaction(self, account_name: str, message: bytes) -> bytes:
         """Sign a transaction hash with the account's ML-DSA-87 custody key."""
         keys = self._custody_keys.get(account_name)
         if not keys:
@@ -118,13 +116,9 @@ class PQCustodyManager:
         keys = self._custody_keys.get(account_name)
         if not keys:
             return False
-        return self.backend.mldsa87_verify(
-            keys.signing_public_key, message, signature
-        )
+        return self.backend.mldsa87_verify(keys.signing_public_key, message, signature)
 
-    def construct_pq_authority(
-        self, account_name: str, threshold: int = 1
-    ) -> dict:
+    def construct_pq_authority(self, account_name: str, threshold: int = 1) -> dict:
         """
         Construct a PQ authority dict for use in account authorities.
 

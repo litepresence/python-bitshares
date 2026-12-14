@@ -39,7 +39,6 @@ from bitsharesbase.pq.brainkey import (
 )
 
 
-
 class TestBackendSelection(unittest.TestCase):
     def setUp(self):
         reset_backend()
@@ -52,6 +51,7 @@ class TestBackendSelection(unittest.TestCase):
 
     def test_unknown_backend_raises(self):
         from bitsharesbase.pq.registry import _load_backend
+
         with self.assertRaises(BackendUnavailable):
             _load_backend("not-a-backend")
 
@@ -122,16 +122,12 @@ class TestMLDSAKATs(unittest.TestCase):
     def test_verify_rejects_wrong_message(self):
         sk, pk = self.backend.mldsa_keypair()
         signature = self.backend.mldsa_sign(sk, b"message one")
-        self.assertFalse(
-            self.backend.mldsa_verify(pk, b"message two", signature)
-        )
+        self.assertFalse(self.backend.mldsa_verify(pk, b"message two", signature))
 
     def test_verify_rejects_wrong_signature(self):
         sk, pk = self.backend.mldsa_keypair()
         self.backend.mldsa_sign(sk, b"message")
-        self.assertFalse(
-            self.backend.mldsa_verify(pk, b"message", b"\x00" * 4627)
-        )
+        self.assertFalse(self.backend.mldsa_verify(pk, b"message", b"\x00" * 4627))
 
 
 class TestHKDFSHA384KATs(unittest.TestCase):
@@ -232,9 +228,7 @@ class TestArgon2idKDF(unittest.TestCase):
         light = new_salt(account="alice", tier="light", random=rnd)
         self.assertEqual(light, new_salt(account="alice", tier="light", random=rnd))
         self.assertEqual(len(light), 16)
-        self.assertNotEqual(
-            light, new_salt(account="alice", tier="high", random=rnd)
-        )
+        self.assertNotEqual(light, new_salt(account="alice", tier="high", random=rnd))
 
     def test_same_password_different_accounts_different_salts(self):
         rnd = bytes(range(16))
@@ -287,27 +281,26 @@ class TestPQMemoKATs(unittest.TestCase):
         self.assertEqual(payload[0], PQ_MEMO_VERSION)
         self.assertEqual(
             len(payload),
-            1 + MLKEM_1024_EK_LEN + MLKEM_1024_CT_LEN + 12 + 16
-            + len(b"AES-256-GCM PQ memo plaintext") + 4,
+            1
+            + MLKEM_1024_EK_LEN
+            + MLKEM_1024_CT_LEN
+            + 12
+            + 16
+            + len(b"AES-256-GCM PQ memo plaintext")
+            + 4,
         )
-        decoded = decode_memo_payload(
-            payload, self.dk, self.ek, backend=self.backend
-        )
+        decoded = decode_memo_payload(payload, self.dk, self.ek, backend=self.backend)
         self.assertEqual(decoded, b"AES-256-GCM PQ memo plaintext")
 
     def test_memo_empty_message(self):
         payload = encode_memo(self.ek, message=b"", backend=self.backend)
-        decoded = decode_memo_payload(
-            payload, self.dk, self.ek, backend=self.backend
-        )
+        decoded = decode_memo_payload(payload, self.dk, self.ek, backend=self.backend)
         self.assertEqual(decoded, b"")
 
     def test_memo_unicode_message(self):
         message = "äöüß€@$²³".encode("utf8")
         payload = encode_memo(self.ek, message=message, backend=self.backend)
-        decoded = decode_memo_payload(
-            payload, self.dk, self.ek, backend=self.backend
-        )
+        decoded = decode_memo_payload(payload, self.dk, self.ek, backend=self.backend)
         self.assertEqual(decoded, message)
 
     def test_memo_tamper_detection(self):
@@ -315,9 +308,7 @@ class TestPQMemoKATs(unittest.TestCase):
         tampered = bytearray(payload)
         tampered[-1] ^= 0xFF
         with self.assertRaises(Exception):
-            decode_memo_payload(
-                bytes(tampered), self.dk, self.ek, backend=self.backend
-            )
+            decode_memo_payload(bytes(tampered), self.dk, self.ek, backend=self.backend)
 
 
 class TestBrainkeyDerivation(unittest.TestCase):
@@ -380,7 +371,9 @@ class TestBrainkeyDerivation(unittest.TestCase):
     def test_extra_entropy_changes_seeds(self):
         """Different extra_entropy produces different seeds (independent entropy path)."""
         entropy = bytes(range(32))
-        s1 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy)
+        s1 = derive_pq_seeds(
+            self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy
+        )
         s2 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner")  # no entropy
         self.assertNotEqual(s1.mldsa_seed, s2.mldsa_seed)
         self.assertNotEqual(s1.mlkem_seed, s2.mlkem_seed)
@@ -388,8 +381,12 @@ class TestBrainkeyDerivation(unittest.TestCase):
     def test_extra_entropy_same_entropy_same_seeds(self):
         """Same extra_entropy produces identical seeds (deterministic)."""
         entropy = bytes(range(32))
-        s1 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy)
-        s2 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy)
+        s1 = derive_pq_seeds(
+            self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy
+        )
+        s2 = derive_pq_seeds(
+            self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy
+        )
         self.assertEqual(s1.mldsa_seed, s2.mldsa_seed)
         self.assertEqual(s1.mlkem_seed, s2.mlkem_seed)
 

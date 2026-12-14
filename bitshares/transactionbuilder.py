@@ -127,7 +127,9 @@ class TransactionBuilder(GrapheneTransactionBuilder):
             return PublicKeyVariant.from_public_key_string(key)
         if isinstance(key, (tuple, list)) and len(key) == 2:
             return PublicKeyVariant(key)
-        raise ValueError("PQ key must be a PublicKeyVariant, base58 string, or (type, data)")
+        raise ValueError(
+            "PQ key must be a PublicKeyVariant, base58 string, or (type, data)"
+        )
 
     def add_account_migrate_pq_operation(self, account, options=None):
         """Build and append an account_migrate_pq operation.

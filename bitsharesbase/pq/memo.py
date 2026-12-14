@@ -48,7 +48,9 @@ class PQMemoError(Exception):
     """Raised on PQ memo encode/decode failure."""
 
 
-def _context(sender_ek: bytes, recipient_ek: bytes, ciphertext: bytes, hybrid: bool) -> bytes:
+def _context(
+    sender_ek: bytes, recipient_ek: bytes, ciphertext: bytes, hybrid: bool
+) -> bytes:
     """Domain-separation context binding both keys and the ciphertext.
 
     Prevents key-unknown-key-share and re-encapsulation attacks.
@@ -61,9 +63,13 @@ def _context(sender_ek: bytes, recipient_ek: bytes, ciphertext: bytes, hybrid: b
     return h.digest()
 
 
-def _derive_key(backend: AbstractPQBackend, shared_secret: bytes, context: bytes) -> bytes:
+def _derive_key(
+    backend: AbstractPQBackend, shared_secret: bytes, context: bytes
+) -> bytes:
     """Derive the AES-256-GCM key from the shared secret via HKDF-SHA-384."""
-    return backend.hkdf_sha384(ikm=shared_secret, salt=b"", info=context, length=DERIVED_KEY_LEN)
+    return backend.hkdf_sha384(
+        ikm=shared_secret, salt=b"", info=context, length=DERIVED_KEY_LEN
+    )
 
 
 def encode_memo(
@@ -111,13 +117,7 @@ def encode_memo(
     ciphertext_and_tag = be.aes_gcm_encrypt(key, nonce, plaintext)
     ct_and_tag = ciphertext_and_tag[0] + ciphertext_and_tag[1]
 
-    return (
-        bytes([PQ_MEMO_VERSION])
-        + ek
-        + ciphertext
-        + nonce
-        + ct_and_tag
-    )
+    return bytes([PQ_MEMO_VERSION]) + ek + ciphertext + nonce + ct_and_tag
 
 
 def decode_memo_payload(
@@ -150,11 +150,11 @@ def decode_memo_payload(
     if version != PQ_MEMO_VERSION:
         raise PQMemoError("unsupported memo version %d" % version)
 
-    sender_ek = payload[pos:pos + MLKEM_1024_EK_LEN]
+    sender_ek = payload[pos : pos + MLKEM_1024_EK_LEN]
     pos += MLKEM_1024_EK_LEN
-    ciphertext = payload[pos:pos + MLKEM_1024_CT_LEN]
+    ciphertext = payload[pos : pos + MLKEM_1024_CT_LEN]
     pos += MLKEM_1024_CT_LEN
-    nonce = payload[pos:pos + AES_GCM_NONCE_LEN]
+    nonce = payload[pos : pos + AES_GCM_NONCE_LEN]
     pos += AES_GCM_NONCE_LEN
     ciphertext_and_tag = payload[pos:]
 
@@ -192,10 +192,9 @@ def encode_memo_dict(
     shared_secret, ciphertext = be.mlkem_encapsulate(recipient_ek)
     context = _context(ek, recipient_ek, ciphertext, hybrid=hybrid)
     key = _derive_key(be, shared_secret, context)
-    plaintext = (
-        hashlib.sha256(message.encode("utf8")).digest()[:CHECKSUM_LEN]
-        + message.encode("utf8")
-    )
+    plaintext = hashlib.sha256(message.encode("utf8")).digest()[
+        :CHECKSUM_LEN
+    ] + message.encode("utf8")
     ct_and_tag = be.aes_gcm_encrypt(key, nonce, plaintext)
     return {
         "message": (ct_and_tag[0] + ct_and_tag[1]).hex(),

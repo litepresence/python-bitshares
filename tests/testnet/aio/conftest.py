@@ -29,6 +29,7 @@ def set_random_seed():
     random.seed(42)
     yield
 
+
 @pytest.fixture(scope="session")
 async def bitshares_instance(bitshares_testnet, private_keys, event_loop):
     """Initialize BitShares instance connected to a local testnet."""
@@ -81,7 +82,7 @@ async def create_asset(bitshares, default_account):
 
     async def _create_asset(asset, precision, is_bitasset=False):
         max_supply = (
-            1000000000000000 / 10 ** precision if precision > 0 else 1000000000000000
+            1000000000000000 / 10**precision if precision > 0 else 1000000000000000
         )
         await bitshares.create_asset(
             asset,

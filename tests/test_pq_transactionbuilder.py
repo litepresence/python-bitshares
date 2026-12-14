@@ -32,7 +32,9 @@ class TestTransactionBuilderPQ(unittest.TestCase):
 
     def test_add_pq_signature_stores_variant(self):
         tb = self._builder()
-        sig = SignatureVariant(KEY_TYPE_MLDSA_87, bytes([0x01]) * 32, bytes([0x05]) * 4627)
+        sig = SignatureVariant(
+            KEY_TYPE_MLDSA_87, bytes([0x01]) * 32, bytes([0x05]) * 4627
+        )
         tb.add_pq_signature(sig)
         self.assertEqual(len(tb.pq_signatures), 1)
         self.assertEqual(tb.pq_signatures[0].type, KEY_TYPE_MLDSA_87)
@@ -42,12 +44,16 @@ class TestTransactionBuilderPQ(unittest.TestCase):
     def test_add_pq_signature_rejects_non_variant(self):
         tb = self._builder()
         with self.assertRaises(TypeError):
-            tb.add_pq_signature({"type": 1, "key_ref": b"\x00" * 32, "sig": b"\x00" * 5})
+            tb.add_pq_signature(
+                {"type": 1, "key_ref": b"\x00" * 32, "sig": b"\x00" * 5}
+            )
 
     def test_add_pq_signature_rejects_after_signed(self):
         tb = self._builder()
         tb.signed = True
-        sig = SignatureVariant(KEY_TYPE_MLDSA_87, bytes([0x01]) * 32, bytes([0x05]) * 4627)
+        sig = SignatureVariant(
+            KEY_TYPE_MLDSA_87, bytes([0x01]) * 32, bytes([0x05]) * 4627
+        )
         with self.assertRaises(RuntimeError):
             tb.add_pq_signature(sig)
 
@@ -76,7 +82,9 @@ class TestTransactionBuilderPQ(unittest.TestCase):
                         [PublicKeyVariant((KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952)), 1]
                     ],
                 },
-                "new_memo_key": PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x03]) * 2592)),
+                "new_memo_key": PublicKeyVariant(
+                    (KEY_TYPE_MLDSA_87, bytes([0x03]) * 2592)
+                ),
                 "migrate_address_auths": False,
             },
         )

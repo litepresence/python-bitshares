@@ -14,7 +14,6 @@ from graphenebase.base58 import ripemd160
 
 from .fixtures import fixture_data, bitshares, wif
 
-
 prefix = "BTS"
 ref_block_num = 34294
 ref_block_prefix = 3707022213
