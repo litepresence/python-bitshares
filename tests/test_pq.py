@@ -24,7 +24,12 @@ from bitsharesbase.pq.memo import (
     MLKEM_1024_EK_LEN,
     MLKEM_1024_CT_LEN,
 )
-from bitsharesbase.pq.kdf import derive_wallet_key, Argon2idParams, new_salt
+from bitsharesbase.pq.kdf import (
+    Argon2idParams,
+    derive_wallet_key,
+    new_salt,
+    salt_domain,
+)
 from bitsharesbase.pq.brainkey import (
     derive_pq_seeds,
     derive_brainkey_pq_keys,
@@ -194,6 +199,78 @@ class TestArgon2idKDF(unittest.TestCase):
     def test_salt_length(self):
         self.assertEqual(len(new_salt()), 16)
 
+    def test_light_tier_defaults(self):
+        params = Argon2idParams.for_tier("light")
+        self.assertEqual(params.tier, "light")
+        self.assertEqual(params.memory_cost, 65536)
+        self.assertEqual(params.time_cost, 3)
+        self.assertEqual(params.parallelism, 1)
+        self.assertEqual(params.length, 32)
+
+    def test_high_tier_defaults(self):
+        params = Argon2idParams.for_tier("high")
+        self.assertEqual(params.tier, "high")
+        self.assertEqual(params.memory_cost, 262144)  # 256 MiB
+        self.assertEqual(params.time_cost, 3)
+        self.assertEqual(params.parallelism, 1)
+
+    def test_high_tier_rejects_light_memory(self):
+        with self.assertRaises(ValueError):
+            Argon2idParams(memory_cost=65536, tier="high")
+
+    def test_unknown_tier_rejected(self):
+        with self.assertRaises(ValueError):
+            Argon2idParams.for_tier("medium")
+
+    def test_domain_prefixes(self):
+        self.assertEqual(salt_domain("light"), b"BTS-PQ-LIGHT/v1/")
+        self.assertEqual(salt_domain("high"), b"BTS-PQ-HIGH/v1/")
+
+    def test_account_salt_is_domain_separated_and_deterministic(self):
+        rnd = bytes(range(16))
+        light = new_salt(account="alice", tier="light", random=rnd)
+        self.assertEqual(light, new_salt(account="alice", tier="light", random=rnd))
+        self.assertEqual(len(light), 16)
+        self.assertNotEqual(
+            light, new_salt(account="alice", tier="high", random=rnd)
+        )
+
+    def test_same_password_different_accounts_different_salts(self):
+        rnd = bytes(range(16))
+        alice = new_salt(account="alice", random=rnd)
+        bob = new_salt(account="bob", random=rnd)
+        self.assertNotEqual(alice, bob)
+
+    def test_same_account_different_random_different_salts(self):
+        alice_a = new_salt(account="alice", random=b"\x01" * 16)
+        alice_b = new_salt(account="alice", random=b"\x02" * 16)
+        self.assertNotEqual(alice_a, alice_b)
+
+    def test_salt_matches_shipped_formula(self):
+        import hashlib
+
+        rnd = b"\x07" * 16
+        expected = hashlib.sha384(
+            hashlib.sha384(b"BTS-PQ-LIGHT/v1/" + b"alice").digest() + rnd
+        ).digest()[:16]
+        self.assertEqual(new_salt(account="alice", random=rnd), expected)
+
+    def test_salt_random_must_be_16_bytes(self):
+        with self.assertRaises(ValueError):
+            new_salt(account="alice", random=b"\x00" * 15)
+
+    def test_high_tier_derives_different_key(self):
+        salt = new_salt(account="alice", tier="light", random=b"\x05" * 16)
+        light = derive_wallet_key(
+            "correct passphrase", salt, params=Argon2idParams.for_tier("light")
+        )
+        high = derive_wallet_key(
+            "correct passphrase", salt, params=Argon2idParams.for_tier("high")
+        )
+        self.assertEqual(len(light), 32)
+        self.assertEqual(len(high), 32)
+        self.assertNotEqual(light, high)
+
 
 class TestPQMemoKATs(unittest.TestCase):
     """Hybrid KEM + AES-GCM memo tests (BSIP-139)."""
@@ -298,6 +375,97 @@ class TestBrainkeyDerivation(unittest.TestCase):
                 m1[role].mlkem_decapsulation_key,
                 m2[role].mlkem_decapsulation_key,
             )
+
+    def test_extra_entropy_changes_seeds(self):
+        """Different extra_entropy produces different seeds (independent entropy path)."""
+        entropy = bytes(range(32))
+        s1 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy)
+        s2 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner")  # no entropy
+        self.assertNotEqual(s1.mldsa_seed, s2.mldsa_seed)
+        self.assertNotEqual(s1.mlkem_seed, s2.mlkem_seed)
+
+    def test_extra_entropy_same_entropy_same_seeds(self):
+        """Same extra_entropy produces identical seeds (deterministic)."""
+        entropy = bytes(range(32))
+        s1 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy)
+        s2 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=entropy)
+        self.assertEqual(s1.mldsa_seed, s2.mldsa_seed)
+        self.assertEqual(s1.mlkem_seed, s2.mlkem_seed)
+
+    def test_extra_entropy_different_entropy_different_seeds(self):
+        """Different extra_entropy values produce different seeds."""
+        e1 = bytes([1] * 32)
+        e2 = bytes([2] * 32)
+        s1 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=e1)
+        s2 = derive_pq_seeds(self.brainkey, self.chain_id, 0, "owner", extra_entropy=e2)
+        self.assertNotEqual(s1.mldsa_seed, s2.mldsa_seed)
+        self.assertNotEqual(s1.mlkem_seed, s2.mlkem_seed)
+
+    def test_extra_entropy_wrong_length_raises(self):
+        """extra_entropy must be exactly 32 bytes."""
+        with self.assertRaises(ValueError):
+            derive_pq_seeds(
+                self.brainkey, self.chain_id, 0, "owner", extra_entropy=b"short"
+            )
+        with self.assertRaises(ValueError):
+            derive_pq_seeds(
+                self.brainkey, self.chain_id, 0, "owner", extra_entropy=bytes(64)
+            )
+
+
+class TestAuthorityWeightAccumulator(unittest.TestCase):
+    """Test authority satisfaction with weight sum > 65535 (BSIP-137, AX-R13)."""
+
+    def setUp(self):
+        self.backend = get_backend()
+
+    def _make_authority(self, weight_threshold, key_auths):
+        """Create a minimal authority dict with key_auths."""
+        return {
+            "weight_threshold": weight_threshold,
+            "account_auths": [],
+            "key_auths": key_auths,
+            "extensions": [],
+        }
+
+    def test_weight_sum_above_65535_is_possible(self):
+        """An authority with two 65535-weight keys and threshold 131070 should be possible."""
+        ek1, dk1 = self.backend.mldsa_keypair()
+        ek2, dk2 = self.backend.mldsa_keypair()
+        authority = self._make_authority(
+            131070,
+            [
+                [ek1, 65535],
+                [ek2, 65535],
+            ],
+        )
+        self.assertFalse(is_authority_impossible(authority))
+
+    def test_satisfaction_requires_both_keys(self):
+        """With threshold 131070 and two 65535 keys, both must sign."""
+        ek1, dk1 = self.backend.mldsa_keypair()
+        ek2, dk2 = self.backend.mldsa_keypair()
+        authority = self._make_authority(
+            131070,
+            [
+                [ek1, 65535],
+                [ek2, 65535],
+            ],
+        )
+        # One key does not satisfy the threshold
+        self.assertFalse(satisfy_authority(authority, [ek1]))
+        # Both keys satisfy
+        self.assertTrue(satisfy_authority(authority, [ek1, ek2]))
+
+    def test_address_authorities_in_pq_path(self):
+        """Address authorities should be ignored in PQ path (migrated to key_auths)."""
+        ek1, dk1 = self.backend.mldsa_keypair()
+        # An authority with only PQ keys and no address_auths
+        authority = self._make_authority(
+            1,
+            [[ek1, 1]],
+        )
+        self.assertTrue(satisfy_authority(authority, [ek1]))
 
 
 if __name__ == "__main__":

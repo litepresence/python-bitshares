@@ -118,10 +118,20 @@ def derive_mldsa_seed(
     chain_id: bytes,
     account_index: int,
     role: str,
+    extra_entropy: Optional[bytes] = None,
 ) -> bytes:
-    """32-byte ML-DSA-87 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=32)."""
+    """32-byte ML-DSA-87 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=32).
+
+    If ``extra_entropy`` is provided (32 bytes from CSPRNG), it is mixed into
+    the HKDF info as ``role_info || b"extra" || extra_entropy`` for domain
+    separation (Spec §7.2 independent entropy path).
+    """
     backend = get_backend()
     info = derive_role_info(account_index, role)
+    if extra_entropy is not None:
+        if len(extra_entropy) != 32:
+            raise ValueError("extra_entropy must be 32 bytes")
+        info = info + b"extra" + extra_entropy
     return backend.hkdf_sha384(
         ikm=brainkey_bytes, salt=chain_id, info=info, length=32
     )
@@ -132,10 +142,20 @@ def derive_mlkem_seed(
     chain_id: bytes,
     account_index: int,
     role: str,
+    extra_entropy: Optional[bytes] = None,
 ) -> bytes:
-    """64-byte ML-KEM-1024 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=64)."""
+    """64-byte ML-KEM-1024 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=64).
+
+    If ``extra_entropy`` is provided (32 bytes from CSPRNG), it is mixed into
+    the HKDF info as ``role_info || b"extra" || extra_entropy`` for domain
+    separation (Spec §7.2 independent entropy path).
+    """
     backend = get_backend()
     info = derive_role_info(account_index, role)
+    if extra_entropy is not None:
+        if len(extra_entropy) != 32:
+            raise ValueError("extra_entropy must be 32 bytes")
+        info = info + b"extra" + extra_entropy
     return backend.hkdf_sha384(
         ikm=brainkey_bytes, salt=chain_id, info=info, length=64
     )
@@ -153,12 +173,17 @@ def derive_pq_seeds(
     account_index: int,
     role: str,
     entropy_floor_bits: Optional[int] = None,
+    extra_entropy: Optional[bytes] = None,
 ) -> PQKeySeeds:
     """Derive the deterministic ML-DSA / ML-KEM seeds for a role.
 
     Optionally enforces an entropy floor on the brainkey (NIST SP 800-63B).
     If ``entropy_floor_bits`` is provided and the brainkey's estimated entropy
     is below it, a ``ValueError`` is raised before key derivation.
+
+    If ``extra_entropy`` is provided (32 bytes from CSPRNG), it is mixed into
+    the HKDF info as ``role_info || b"extra" || extra_entropy`` (Spec §7.2
+    independent entropy path).
     """
     if entropy_floor_bits is not None:
         try:
@@ -172,6 +197,10 @@ def derive_pq_seeds(
             )
     backend = get_backend()
     info = derive_role_info(account_index, role)
+    if extra_entropy is not None:
+        if len(extra_entropy) != 32:
+            raise ValueError("extra_entropy must be 32 bytes")
+        info = info + b"extra" + extra_entropy
     return PQKeySeeds(
         mldsa_seed=backend.hkdf_sha384(
             ikm=brainkey_bytes, salt=chain_id, info=info, length=32
@@ -198,6 +227,7 @@ def derive_brainkey_pq_keys(
     chain_id: bytes,
     account_index: int,
     backend: Optional[AbstractPQBackend] = None,
+    extra_entropy: Optional[bytes] = None,
 ) -> dict[str, PQKeyMaterial]:
     """Derive PQ key material for every role from a brainkey.
 
@@ -206,11 +236,18 @@ def derive_brainkey_pq_keys(
     seed-based KeyGen, the materialized keys are generated from OS randomness
     and are *not* deterministic functions of the seeds here; the deterministic,
     interop-relevant artifact is the seed derivation in ``derive_pq_seeds``.
+
+    If ``extra_entropy`` is provided (32 bytes from CSPRNG), it is mixed into
+    the HKDF info for each role as ``role_info || b"extra" || extra_entropy``
+    (Spec §7.2 independent entropy path).
     """
     be = backend or get_backend()
     material: dict[str, PQKeyMaterial] = {}
     for role in ROLES:
-        seeds = derive_pq_seeds(brainkey_bytes, chain_id, account_index, role)
+        seeds = derive_pq_seeds(
+            brainkey_bytes, chain_id, account_index, role,
+            extra_entropy=extra_entropy,
+        )
         _mldsa_sk, mldsa_pk = be.mldsa_keypair(seed=seeds.mldsa_seed)
         mlkem_ek, mlkem_dk = be.mlkem_keypair(seed=seeds.mlkem_seed)
         material[role] = PQKeyMaterial(
