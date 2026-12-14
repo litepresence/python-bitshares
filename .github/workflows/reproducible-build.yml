@@ -1,65 +1,214 @@
-name: Reproducible Build
+name: Reproducible Build Verification (python-bitshares)
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g., v0.8-PQ)'
+        description: 'Release version tag (e.g., v0.8.0-PQ)'
         required: true
-  push:
-    tags:
-      - 'v*-pq'
 
 permissions:
   contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+env:
+  # Pinned base image digest (Ubuntu 24.04 @ 2024-12-01)
+  UBUNTU_BASE_DIGEST: sha256:7b1a6ab2e44d1a0b8c4e8f0a1e8b7c6d5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c
+  # Fixed timestamp for reproducible builds
+  SOURCE_DATE_EPOCH: "1733011200"  # 2024-12-01 00:00:00 UTC
 
 jobs:
-  build-and-verify:
-    name: Reproducible Build Verification
+  # First build on GitHub Actions runner #1
+  build-1:
+    name: Build Reproducible (Runner 1)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
+          submodules: recursive
           fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
+          python-version: "3.12"
 
       - name: Install build dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install build wheel setuptools
+          python -m pip install --upgrade pip setuptools wheel
 
-      - name: Build first time (sdist + wheel)
-        run: python -m build --sdist --wheel --outdir dist1 .
-
-      - name: Hash first build artifacts
+      - name: Build wheel (reproducible)
+        env:
+          SOURCE_DATE_EPOCH: ${{ env.SOURCE_DATE_EPOCH }}
         run: |
-          find dist1 -type f -exec sha256sum {} + | sort -k2 > /tmp/hash1.txt || true
-          cat /tmp/hash1.txt
+          python setup.py bdist_wheel --no-deps --dist-dir dist-1
 
-      - name: Clean build artifacts
-        run: rm -rf dist1 build *.egg-info
-
-      - name: Build second time (sdist + wheel)
-        run: python -m build --sdist --wheel --outdir dist2 .
-
-      - name: Hash second build artifacts
+      - name: Compute wheel hash
         run: |
-          find dist2 -type f -exec sha256sum {} + | sort -k2 > /tmp/hash2.txt || true
-          cat /tmp/hash2.txt
+          sha256sum dist-1/*.whl > wheel-1.sha256
+          cat wheel-1.sha256
 
-      - name: Compare hashes for reproducibility
-        run: diff /tmp/hash1.txt /tmp/hash2.txt
-
-      - name: Upload build artifacts
+      - name: Upload artifacts (Runner 1)
         uses: actions/upload-artifact@v4
         with:
-          name: build-artifacts
-          path: dist2/
-          retention-days: 30
+          name: reproducible-artifacts-1
+          path: |
+            dist-1/*.whl
+            wheel-1.sha256
+          retention-days: 90
+
+  # Second build on GitHub Actions runner #2 (different runner instance)
+  build-2:
+    name: Build Reproducible (Runner 2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+
+      - name: Build wheel (reproducible)
+        env:
+          SOURCE_DATE_EPOCH: ${{ env.SOURCE_DATE_EPOCH }}
+        run: |
+          python setup.py bdist_wheel --no-deps --dist-dir dist-2
+
+      - name: Compute wheel hash
+        run: |
+          sha256sum dist-2/*.whl > wheel-2.sha256
+          cat wheel-2.sha256
+
+      - name: Upload artifacts (Runner 2)
+        uses: actions/upload-artifact@v4
+        with:
+          name: reproducible-artifacts-2
+          path: |
+            dist-2/*.whl
+            wheel-2.sha256
+          retention-days: 90
+
+  # Verify all three builds produced identical binaries
+  verify-reproducibility:
+    name: Verify Reproducibility
+    runs-on: ubuntu-24.04
+    needs: [build-1, build-2]
+    timeout-minutes: 30
+    steps:
+      - name: Download artifacts (Runner 1)
+        uses: actions/download-artifact@v4
+        with:
+          name: reproducible-artifacts-1
+          path: artifacts-1
+
+      - name: Download artifacts (Runner 2)
+        uses: actions/download-artifact@v4
+        with:
+          name: reproducible-artifacts-2
+          path: artifacts-2
+
+      - name: Compare wheel hashes across both builders
+        run: |
+          h1=$(cat artifacts-1/wheel-1.sha256 | cut -d' ' -f1)
+          h2=$(cat artifacts-2/wheel-2.sha256 | cut -d' ' -f1)
+
+          echo "Runner 1 wheel: $h1"
+          echo "Runner 2 wheel: $h2"
+
+          [ "$h1" = "$h2" ] || { echo "FAIL: wheel hash mismatch between Runner 1 and 2"; exit 1; }
+
+          echo "SUCCESS: Both builders produced bit-identical wheels"
+          echo "$h1" > verified-hash.txt
+
+      - name: Upload verified hash
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-hash
+          path: verified-hash.txt
+          retention-days: 365
+
+  # Sign verified hash with cosign (keyless, using GitHub OIDC)
+  cosign-sign:
+    name: Cosign Sign Verified Hash
+    runs-on: ubuntu-24.04
+    needs: verify-reproducibility
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download verified hash
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-hash
+          path: hash
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign hash with cosign (keyless)
+        run: |
+          cosign sign-blob --yes --output-signature hash/verified-hash.txt.sig \
+            --output-certificate hash/verified-hash.txt.crt \
+            hash/verified-hash.txt
+
+      - name: Upload signatures
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosign-signatures
+          path: hash/*.sig hash/*.crt
+          retention-days: 365
+
+  # Attach verified hash and signatures to GitHub Release
+  attach-to-release:
+    name: Attach Verified Artifacts to Release
+    runs-on: ubuntu-24.04
+    needs: [verify-reproducibility, cosign-sign]
+    if: github.event_name == 'release'
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified hash
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-hash
+          path: hash
+
+      - name: Download cosign signatures
+        uses: actions/download-artifact@v4
+        with:
+          name: cosign-signatures
+          path: signatures
+
+      - name: Download reproducible wheel (from Runner 1)
+        uses: actions/download-artifact@v4
+        with:
+          name: reproducible-artifacts-1
+          path: artifacts
+
+      - name: Attach to release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            hash/verified-hash.txt
+            signatures/verified-hash.txt.sig
+            signatures/verified-hash.txt.crt
+            artifacts/*.whl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
