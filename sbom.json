@@ -1,0 +1,39 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.4",
+  "serialNumber": "urn:uuid:00000000-0000-0000-0000-20261212",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-12T00:00:00Z",
+    "tools": [
+      {
+        "name": "generate_sbom.py",
+        "version": "1.0.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "name": "python-bitshares"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "graphenelib",
+      "version": "",
+      "purl": "pkg:pypi/graphenelib"
+    },
+    {
+      "type": "library",
+      "name": "Events",
+      "version": "0.3",
+      "purl": "pkg:pypi/Events@0.3"
+    },
+    {
+      "type": "library",
+      "name": "cryptography",
+      "version": "",
+      "purl": "pkg:pypi/cryptography"
+    }
+  ]
+}
