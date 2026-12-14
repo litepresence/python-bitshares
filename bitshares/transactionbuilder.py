@@ -10,6 +10,11 @@ from bitsharesbase.objects import Operation
 from bitsharesbase.signedtransactions import Signed_Transaction
 from bitsharesbase.operations import Account_migrate_pq
 from bitsharesbase.pq.variants import PublicKeyVariant, SignatureVariant
+from bitsharesbase.pq.authority import (
+    potential_signatures_pq,
+    required_signatures_pq,
+    verify_account_authority as _verify_account_authority,
+)
 
 from .amount import Amount
 from .asset import Asset
@@ -152,3 +157,48 @@ class TransactionBuilder(GrapheneTransactionBuilder):
         self.appendOps([op])
         self.signed = False
         return self
+
+    # ---- PQ-aware authority discovery (Spec v2.0 Sections 4.14 and 13.1) ----
+
+    def get_potential_signatures_pq(self, authority):
+        """Return every key that could satisfy ``authority``.
+
+        Pure local computation over the account authority JSON (no RPC).
+        Returns ``{"classical": [...], "pq": [...]}`` of canonical key
+        encodings. Mirrors ``bitsharesbase.pq.authority.potential_signatures_pq``.
+
+        :param dict authority: An account authority (owner/active) with
+            ``weight_threshold``, ``key_auths`` and optional ``pq_key_auths``.
+        :return: ``{"classical": [key_ref, ...], "pq": [key_ref, ...]}``
+        """
+        return potential_signatures_pq(authority)
+
+    def get_required_signatures_pq(self, authority, available_keys=None):
+        """Return the keys still required to satisfy ``authority``.
+
+        With ``available_keys`` (an iterable of public keys the caller holds),
+        the result is limited to keys the caller holds that the authority
+        references, chosen greedily to reach the threshold. Without it, every
+        referenced key is returned. Pure local computation (no RPC).
+
+        :param dict authority: An account authority.
+        :param iterable available_keys: Public keys the caller holds
+            (base58 strings, ``PublicKeyVariant``, or ``(type, data)`` pairs).
+        :return: ``{"classical": [key_ref, ...], "pq": [key_ref, ...]}``
+        """
+        return required_signatures_pq(authority, available_keys)
+
+    def verify_account_authority(self, account, signatures, permission="active"):
+        """Verify that ``signatures`` satisfy ``account[permission]``.
+
+        PQ-aware: ``signatures`` may mix legacy secp256k1 keys and PQ keys
+        (ML-DSA-87, SLH-DSA, ...). Keys are matched against ``key_auths`` and
+        ``pq_key_auths`` by canonical encoding. Pure local computation (no RPC).
+
+        :param dict account: An account object (as returned by ``get_account``).
+        :param iterable signatures: Public keys that signed (base58 strings,
+            ``PublicKeyVariant``, or ``(type, data)`` pairs).
+        :param str permission: Authority to check (``owner`` or ``active``).
+        :return: ``True`` if the signatures reach the weight threshold.
+        """
+        return _verify_account_authority(account, signatures, permission=permission)

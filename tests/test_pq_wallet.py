@@ -84,15 +84,15 @@ class TestWalletV2(unittest.TestCase):
 
     def test_unknown_key_raises(self):
         path = self._path("wallet.json")
-        WalletV2.create("pass", path=path)
+        WalletV2.create("pass phrase", path=path)
         w = WalletV2.load(path)
-        w.unlock("pass")
+        w.unlock("pass phrase")
         with self.assertRaises(KeyError):
             w.get_private_key(TEST_PUBKEY)
 
     def test_locked_raises_before_unlock(self):
         path = self._path("wallet.json")
-        WalletV2.create("pass", path=path)
+        WalletV2.create("pass phrase", path=path)
         w = WalletV2.load(path)
         with self.assertRaises(WalletV2Locked):
             w.get_private_key(TEST_PUBKEY)
@@ -101,7 +101,7 @@ class TestWalletV2(unittest.TestCase):
 
     def test_file_format_version(self):
         path = self._path("wallet.json")
-        WalletV2.create("pass", path=path)
+        WalletV2.create("pass phrase", path=path)
         with open(path) as f:
             data = json.load(f)
         self.assertEqual(data["version"], 2)
@@ -115,12 +115,55 @@ class TestWalletV2(unittest.TestCase):
 
     def test_password_change_re_encrypts_master_key(self):
         path = self._path("wallet.json")
-        w = WalletV2.create("pass one", path=path)
+        w = WalletV2.create("pass phrase one", path=path)
         w.add_key(TEST_WIF, TEST_PUBKEY)
         w.save(path)
         w.lock()
-        w.unlock("pass one")
+        w.unlock("pass phrase one")
         self.assertEqual(w.get_private_key(TEST_PUBKEY), TEST_WIF)
+
+    def test_account_bound_salt_recorded_and_reloadable(self):
+        path = self._path("wallet.json")
+        w = WalletV2.create("correct passphrase", path=path, account="alice")
+        self.assertEqual(w.account, "alice")
+        self.assertEqual(w.tier, "light")
+        w.add_key(TEST_WIF, TEST_PUBKEY)
+        w.save(path)
+        w.lock()
+
+        w2 = WalletV2.load(path)
+        self.assertEqual(w2.account, "alice")
+        self.assertEqual(w2.tier, "light")
+        w2.unlock("correct passphrase")
+        self.assertEqual(w2.get_private_key(TEST_PUBKEY), TEST_WIF)
+
+    def test_account_bound_salt_differs_per_account(self):
+        alice = WalletV2.create("correct passphrase", account="alice")
+        bob = WalletV2.create("correct passphrase", account="bob")
+        self.assertNotEqual(alice._salt, bob._salt)
+        self.assertEqual(len(alice._salt), 16)
+
+    def test_high_tier_wallet_uses_256_mib(self):
+        path = self._path("wallet-high.json")
+        w = WalletV2.create("correct passphrase", path=path, account="alice", tier="high")
+        self.assertEqual(w.tier, "high")
+        self.assertEqual(w._kdf_params.memory_cost, 262144)
+        with open(path) as f:
+            data = json.load(f)
+        self.assertEqual(data["tier"], "high")
+        self.assertEqual(data["account"], "alice")
+        self.assertEqual(data["kdf_params"]["memory_cost"], 262144)
+
+        w2 = WalletV2.load(path)
+        self.assertEqual(w2.tier, "high")
+        self.assertEqual(w2._kdf_params.memory_cost, 262144)
+        w2.unlock("correct passphrase")
+        self.assertFalse(w2.locked)
+
+    def test_unknown_tier_rejected(self):
+        path = self._path("wallet.json")
+        with self.assertRaises(ValueError):
+            WalletV2.create("correct passphrase", path=path, tier="medium")
 
 
 class TestWalletV2ImportV1(unittest.TestCase):
@@ -132,7 +175,7 @@ class TestWalletV2ImportV1(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
             path = f.name
         try:
-            w = WalletV2.import_v1(v1, "v1-pass", "v2-pass", path=path)
+            w = WalletV2.import_v1(v1, "v1-pass", "v2-pass phrase", path=path)
             self.assertFalse(w.locked)
             self.assertEqual(w.get_private_key(TEST_PUBKEY), TEST_WIF)
             self.assertEqual(w.get_private_key(TEST_PUBKEY_2), TEST_WIF_2)

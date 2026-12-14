@@ -106,3 +106,26 @@ class AbstractPQBackend(ABC):
 
         Defaults match the wallet KDF floor: >= 64 MiB memory, t=3, p=1.
         """
+
+    # ---- SLH-DSA (FIPS 205) ---------------------------------------------
+    # Optional: not all backends support SLH-DSA (e.g., pyca/cryptography < 52)
+    # Implementations should raise NotImplementedError if unavailable.
+
+    @abstractmethod
+    def slhdsa_keypair(self, variant: int = 0) -> tuple[bytes, bytes]:
+        """Generate an SLH-DSA key pair.
+
+        Args:
+            variant: 0 for SLH-DSA-128s, 1 for SLH-DSA-256s.
+
+        Returns ``(secret_key, public_key)`` as raw bytes.
+        Public key includes the parameter set identifier as first byte.
+        """
+
+    @abstractmethod
+    def slhdsa_sign(self, sk: bytes, message: bytes) -> bytes:
+        """Sign ``message`` with SLH-DSA secret key ``sk``."""
+
+    @abstractmethod
+    def slhdsa_verify(self, pk: bytes, message: bytes, signature: bytes) -> bool:
+        """Verify an SLH-DSA signature. Returns ``True`` on success."""

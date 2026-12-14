@@ -5,7 +5,10 @@ Replaces the weak single-pass-KDF wallet format with a versioned, memory-hard
 design:
 
 * file format version 2
-* passphrase hardened with Argon2id (>= 64 MiB, t=3, p=1) from WP-P0
+* passphrase hardened with tiered Argon2id (light 64 MiB / high 256 MiB,
+  t=3, p=1) from WP-P0
+* account-bound, domain-separated salt: ``SHA-384(prefix(account,tier) ||
+  random16)[:16]`` per Spec 7.2
 * master key encrypted with AES-256-GCM under the Argon2id-derived KEK
 * each private key (WIF) encrypted with AES-256-GCM under the master key
 * v1 import path: unlock a v1 store, re-encrypt its keys under v2
@@ -15,6 +18,8 @@ File format (JSON)::
     {
       "version": 2,
       "kdf": "argon2id",
+      "tier": "light" | "high",
+      "account": "<account name or null>",
       "kdf_params": {memory_cost, time_cost, parallelism, length},
       "salt": "<hex>",
       "master_key": {"nonce": "<hex>", "ct": "<hex>", "tag": "<hex>"},
@@ -29,7 +34,13 @@ import os
 from typing import Optional
 
 from .backend import AbstractPQBackend
-from .kdf import Argon2idParams, derive_wallet_key, new_salt
+from .kdf import (
+    ARGON2ID_TIER_LIGHT,
+    Argon2idParams,
+    derive_wallet_key,
+    new_salt,
+    normalize_tier,
+)
 from .registry import get_backend
 
 WALLET_VERSION = 2
@@ -72,6 +83,8 @@ class WalletV2:
         self._master_key: Optional[bytes] = None
         self._salt: Optional[bytes] = None
         self._kdf_params: Optional[Argon2idParams] = None
+        self._account: Optional[str] = None
+        self._tier: str = ARGON2ID_TIER_LIGHT
         self._master_ct: Optional[dict] = None  # {nonce, ct, tag} hex
         self._keys: dict[str, dict] = {}  # pubkey -> {nonce, ct, tag} hex
         self._path: Optional[str] = None
@@ -85,13 +98,23 @@ class WalletV2:
         path: Optional[str] = None,
         backend: Optional[AbstractPQBackend] = None,
         params: Optional[Argon2idParams] = None,
+        account: Optional[str] = None,
+        tier: str = ARGON2ID_TIER_LIGHT,
     ) -> "WalletV2":
         """Create a new wallet v2, derive the master key, and (if ``path`` is
-        given) write the encrypted file. The wallet is unlocked in memory."""
+        given) write the encrypted file. The wallet is unlocked in memory.
+
+        ``account`` binds the Argon2id salt to the account identifier per
+        Spec 7.2; when omitted the salt is random-only. ``tier`` selects the
+        light (64 MiB) or high (256 MiB) Argon2id parameters.
+        """
         self = cls(backend=backend)
         validate_passphrase(passphrase)
-        self._salt = new_salt()
-        self._kdf_params = params or Argon2idParams()
+        tier = normalize_tier(tier)
+        self._tier = tier
+        self._account = account
+        self._salt = new_salt(account=account, tier=tier)
+        self._kdf_params = params or Argon2idParams.for_tier(tier)
         kek = derive_wallet_key(
             passphrase, self._salt, params=self._kdf_params, backend=self.be
         )
@@ -135,6 +158,16 @@ class WalletV2:
     @property
     def locked(self) -> bool:
         return self._locked
+
+    @property
+    def tier(self) -> str:
+        """Argon2id tier this wallet was created with (``light`` or ``high``)."""
+        return self._tier
+
+    @property
+    def account(self) -> Optional[str]:
+        """Account identifier bound into the Argon2id salt, if any."""
+        return self._account
 
     # ---- key store --------------------------------------------------------
 
@@ -191,6 +224,8 @@ class WalletV2:
         data = {
             "version": WALLET_VERSION,
             "kdf": "argon2id",
+            "tier": self._tier,
+            "account": self._account,
             "kdf_params": {
                 "memory_cost": self._kdf_params.memory_cost,
                 "time_cost": self._kdf_params.time_cost,
@@ -216,7 +251,11 @@ class WalletV2:
                 "unsupported wallet version %r" % (data.get("version"),)
             )
         self._salt = bytes.fromhex(data["salt"])
-        self._kdf_params = Argon2idParams(**data["kdf_params"])
+        self._tier = normalize_tier(data.get("tier", ARGON2ID_TIER_LIGHT))
+        self._account = data.get("account")
+        kdf_params = dict(data["kdf_params"])
+        kdf_params.setdefault("tier", self._tier)
+        self._kdf_params = Argon2idParams(**kdf_params)
         self._master_ct = data["master_key"]
         self._keys = data.get("keys", {})
         self._locked = True
@@ -235,6 +274,8 @@ class WalletV2:
         path: Optional[str] = None,
         backend: Optional[AbstractPQBackend] = None,
         params: Optional[Argon2idParams] = None,
+        account: Optional[str] = None,
+        tier: str = ARGON2ID_TIER_LIGHT,
     ) -> "WalletV2":
         """Import keys from an unlocked v1 key store into a new v2 wallet.
 
@@ -244,7 +285,12 @@ class WalletV2:
         unlocked with ``v1_passphrase`` by the caller before importing.
         """
         self = cls.create(
-            new_passphrase, path=path, backend=backend, params=params
+            new_passphrase,
+            path=path,
+            backend=backend,
+            params=params,
+            account=account,
+            tier=tier,
         )
         for pub in v1_store.getPublicKeys():
             wif = v1_store.getPrivateKeyForPublicKey(pub)

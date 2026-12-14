@@ -26,6 +26,11 @@ ARGON2ID_MEMORY_COST = 65536
 ARGON2ID_TIME_COST = 3
 ARGON2ID_PARALLELISM = 1
 
+# High-value / protected-profile Argon2id tier (Spec 7.2): 256 MiB, t=3, p=1.
+ARGON2ID_HIGH_MEMORY_COST = 262144
+ARGON2ID_HIGH_TIME_COST = 3
+ARGON2ID_HIGH_PARALLELISM = 1
+
 
 class CryptographyBackend(AbstractPQBackend):
     """PQ backend backed by pyca/cryptography."""
@@ -134,3 +139,15 @@ class CryptographyBackend(AbstractPQBackend):
             memory_cost=memory_cost,
         )
         return kdf.derive(password)
+
+    # ---- SLH-DSA (FIPS 205) ---------------------------------------------
+    # Not yet available in pyca/cryptography (requires >= 52 with AWS-LC FIPS provider)
+
+    def slhdsa_keypair(self, variant: int = 0) -> tuple[bytes, bytes]:
+        raise NotImplementedError("SLH-DSA not available in pyca/cryptography backend")
+
+    def slhdsa_sign(self, sk: bytes, message: bytes) -> bytes:
+        raise NotImplementedError("SLH-DSA not available in pyca/cryptography backend")
+
+    def slhdsa_verify(self, pk: bytes, message: bytes, signature: bytes) -> bool:
+        raise NotImplementedError("SLH-DSA not available in pyca/cryptography backend")
