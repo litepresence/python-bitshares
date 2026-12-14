@@ -1,0 +1,84 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bitshares"
+version = "0.8.0"
+description = "Python library for bitshares"
+readme = "README.md"
+authors = [
+    {name = "Fabian Schuh", email = "Fabian@chainsquad.com"},
+]
+maintainers = [
+    {name = "Fabian Schuh", email = "Fabian@chainsquad.com"},
+]
+license = {text = "MIT License"}
+requires-python = ">=3.10"
+keywords = ["bitshares", "library", "api", "rpc"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Topic :: Office/Business :: Financial",
+]
+
+[project.scripts]
+bitshares-cli = "bitshares.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["bitshares*", "bitsharesbase*", "bitsharesapi*"]
+
+[tool:pytest]
+addopts = "--ignore-glob=*/aio/*"
+
+[coverage:run]
+source = ["bitsharesbase", "bitsharesapi", "bitshares"]
+omit = [
+    "tests/*",
+    ".tox/*",
+    ".eggs/*",
+]
+
+[coverage:report]
+include = ["bitshares*"]
+ignore_errors = true
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "if self.debug:",
+    "if settings.DEBUG",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if 0:",
+    "if __name__ == .__main__.:",
+    "if sys.version > '3':",
+]
+
+[flake8]
+select = C,E,F,W,B,B950
+ignore = E501,F401,E203,W503,B950,E722,B001
+exclude = [
+    ".git",
+    "__pycache__",
+    "docs/conf.py",
+]
+max-complexity = 20
+max-line-length = 88
+
+[isort]
+atomic = true
+lines_after_imports = 2
+lines_between_types = 1
+multi_line_output = 3
+line_length = 88
+known_third_party = []
+include_trailing_comma = true
