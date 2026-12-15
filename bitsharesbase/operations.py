@@ -695,9 +695,11 @@ class Witness_update(GrapheneObject):
             new_pq_signing_key = None
             if "new_pq_signing_key" in kwargs and kwargs["new_pq_signing_key"]:
                 from bitsharesbase.pq.variants import PublicKeyVariant
-                new_pq_signing_key = Optional(
-                    PublicKeyVariant(kwargs["new_pq_signing_key"])
-                )
+                from bitsharesbase.pq.pq_format import pq_format, PQ_FORMAT_CURRENT
+                with pq_format(PQ_FORMAT_CURRENT):
+                    new_pq_signing_key = Optional(
+                        PublicKeyVariant(kwargs["new_pq_signing_key"])
+                    )
 
             super().__init__(
                 OrderedDict(
