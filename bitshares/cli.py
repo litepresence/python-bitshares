@@ -81,11 +81,13 @@ def cmd_pq_memo_decode(args: argparse.Namespace) -> int:
     """Decrypt a memo using the recipient's decapsulation key.
 
     ``--payload`` is the full memo payload hex (version || sender ek || ct ||
-    nonce || ct||tag). ``--to-dk`` and ``--to-ek`` are the recipient's ML-KEM
-    decapsulation and encapsulation keys as hex.
+    nonce || ct||tag). The decapsulation key is read from stdin (not argv) to
+    avoid leaking the private key via shell history/process listing.
     """
     payload = bytes.fromhex(args.payload)
-    recipient_dk = bytes.fromhex(args.to_dk)
+    import sys
+    dk_hex = sys.stdin.read().strip()
+    recipient_dk = bytes.fromhex(dk_hex)
     recipient_ek = bytes.fromhex(args.to_ek)
     plaintext = decode_memo_payload(payload, recipient_dk, recipient_ek)
     print(plaintext.decode("utf8"))
@@ -158,9 +160,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_encode.set_defaults(func=cmd_pq_memo_encode)
     p_decode = memo_sub.add_parser("decode", help="decrypt a memo (use --payload)")
     p_decode.add_argument("--payload", required=True, help="full memo payload hex")
-    p_decode.add_argument(
-        "--to-dk", required=True, help="recipient decapsulation key hex"
-    )
     p_decode.add_argument(
         "--to-ek", required=True, help="recipient encapsulation key hex"
     )
