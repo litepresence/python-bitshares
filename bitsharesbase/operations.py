@@ -688,6 +688,15 @@ class Witness_update(GrapheneObject):
             else:
                 new_signing_key = Optional(None)
 
+            # BTS-PQ-1: PQ-gated witness signing key. In legacy format this
+            # emits zero bytes; in current format it carries the PQ key.
+            new_pq_signing_key = None
+            if "new_pq_signing_key" in kwargs and kwargs["new_pq_signing_key"]:
+                from bitsharesbase.pq.variants import PublicKeyVariant
+                new_pq_signing_key = Optional(
+                    PublicKeyVariant(kwargs["new_pq_signing_key"])
+                )
+
             super().__init__(
                 OrderedDict(
                     [
@@ -699,6 +708,7 @@ class Witness_update(GrapheneObject):
                         ),
                         ("new_url", new_url),
                         ("new_signing_key", new_signing_key),
+                        ("new_pq_signing_key", new_pq_signing_key),
                     ]
                 )
             )
