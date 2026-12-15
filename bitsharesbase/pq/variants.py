@@ -42,6 +42,13 @@ KEY_TYPE_MLDSA_65 = 1  # 1952-byte ML-DSA-65 public key / signature
 KEY_TYPE_SLH_DSA = 2  # SLH-DSA public key / signature (crypto-agility slot)
 KEY_TYPE_SHA256_COMMITMENT = 3  # 32-byte SHA-256 commitment
 
+# Signature type tags matching core's pq_signature_type and Spec v2.0 Appendix F.3:
+#   tag 0 = ML-DSA-87, tag 1 = ML-DSA-65, tag 2 = SLH-DSA, tag 3 = Hybrid.
+SIG_TYPE_MLDSA_87 = 0
+SIG_TYPE_MLDSA_65 = 1
+SIG_TYPE_SLH_DSA = 2
+SIG_TYPE_HYBRID = 3
+
 PREFIX_LEGACY = "BTS"
 PREFIX_MLDSA_87 = "BTSMLD"
 PREFIX_MLDSA_65 = "BTSMLD65"
@@ -388,15 +395,18 @@ class SignatureVariant:
 
     KEY_REF_SIZE = 32
 
-    SIG_TYPE_MLDSA_87 = 0
-    SIG_TYPE_MLDSA_65 = 1
-    SIG_TYPE_SLH_DSA = 2
-    SIG_TYPE_HYBRID = 3
+    # Expected exact signature sizes per tag (matches core pq_signature.hpp)
+    SIG_SIZES = {
+        SIG_TYPE_MLDSA_87: 4627,       # ML-DSA-87
+        SIG_TYPE_MLDSA_65: 3309,       # ML-DSA-65 (reserved)
+        SIG_TYPE_HYBRID: 4692,         # Hybrid [65-byte classical][4627-byte PQ]
+        # SLH-DSA (tag 2) validated via parameter-set byte
+    }
 
     def __init__(self, type_id: int, key_ref: bytes, sig: bytes):
         if not isinstance(type_id, int):
             raise ValueError("signature type must be an int")
-        if type_id == KEY_TYPE_MLDSA_65:
+        if type_id == SIG_TYPE_MLDSA_65:
             raise ValueError(
                 "reserved signature type %r (ML-DSA-65) must not be used"
                 % (type_id,)
@@ -437,7 +447,7 @@ class SignatureVariant:
             raise ValueError("SignatureVariant: truncated tag")
         type_id = buffer[pos]
         pos += 1
-        if type_id == KEY_TYPE_MLDSA_65:
+        if type_id == SIG_TYPE_MLDSA_65:
             raise ValueError(
                 "SignatureVariant: reserved tag %r (ML-DSA-65) must not be decoded"
                 % (type_id,)
@@ -449,6 +459,33 @@ class SignatureVariant:
         sig = buffer[pos:]
         if len(sig) == 0:
             raise ValueError("SignatureVariant: missing signature bytes")
+        # Validate exact signature size per tag
+        if type_id == SIG_TYPE_SLH_DSA:
+            if len(sig) < 1:
+                raise ValueError("SignatureVariant: SLH-DSA missing parameter-set byte")
+            pset = sig[0]
+            if pset == 0x00:
+                expected = 7856
+            elif pset == 0x01:
+                expected = 29792
+            else:
+                raise ValueError(
+                    "SignatureVariant: unsupported SLH-DSA parameter set 0x%02x" % pset
+                )
+            if len(sig) != expected:
+                raise ValueError(
+                    "SignatureVariant: SLH-DSA signature must be %d bytes (including pset), got %d"
+                    % (expected, len(sig))
+                )
+        elif type_id in cls.SIG_SIZES:
+            expected = cls.SIG_SIZES[type_id]
+            if len(sig) != expected:
+                raise ValueError(
+                    "SignatureVariant: tag %d signature must be %d bytes, got %d"
+                    % (type_id, expected, len(sig))
+                )
+        else:
+            raise ValueError("SignatureVariant: unknown tag %d" % type_id)
         # Reject trailing bytes - we must consume the entire buffer
         if pos + len(sig) != len(buffer):
             raise ValueError(
