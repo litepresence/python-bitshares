@@ -1261,6 +1261,7 @@ class BitShares(AbstractGrapheneChain):
         from bitsharesbase.pq.variants import (
             PublicKeyVariant,
             PREFIX_KEM,
+            KEY_TYPE_MLDSA_87,
         )
 
         if not isinstance(key, PublicKeyVariant):
@@ -1268,6 +1269,14 @@ class BitShares(AbstractGrapheneChain):
                 key = PublicKeyVariant.from_kem_string(key)
             else:
                 key = PublicKeyVariant.from_public_key_string(key)
+        # Witness PQ signing keys must be ML-DSA-87 (tag 0) only. KEM keys
+        # cannot sign; SLH-DSA is barred from witness signing by Security
+        # Target 2; commitment is not a signing key.
+        if key.type != KEY_TYPE_MLDSA_87:
+            raise ValueError(
+                "Witness PQ signing key must be ML-DSA-87 (tag 0), "
+                "got tag %d" % key.type
+            )
         # Serialize PQ key as [tag, data] pair for new_pq_signing_key field
         pq_key_pair = [key.type, key.data]
         op = {
@@ -1296,6 +1305,7 @@ class BitShares(AbstractGrapheneChain):
         from bitsharesbase.pq.variants import (
             PublicKeyVariant,
             PREFIX_KEM,
+            KEY_TYPE_MLDSA_87,
         )
 
         if key is not None and not isinstance(key, PublicKeyVariant):
@@ -1303,6 +1313,12 @@ class BitShares(AbstractGrapheneChain):
                 key = PublicKeyVariant.from_kem_string(key)
             else:
                 key = PublicKeyVariant.from_public_key_string(key)
+        # Witness PQ signing keys must be ML-DSA-87 (tag 0) only.
+        if key is not None and key.type != KEY_TYPE_MLDSA_87:
+            raise ValueError(
+                "Witness PQ signing key must be ML-DSA-87 (tag 0), "
+                "got tag %d" % key.type
+            )
         op = {
             "fee": {"amount": 0, "asset_id": "1.3.0"},
             "prefix": self.prefix,
