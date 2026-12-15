@@ -18,6 +18,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF as _HKDF
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id as _Argon2id
 from cryptography.hazmat.primitives import hashes as _hashes
 
+from ecdsa import SECP256k1, SigningKey, VerifyingKey
+
 from .backend import AbstractPQBackend
 
 # Default Argon2id wallet KDF floor: >= 64 MiB memory, t=3, p=1.
@@ -100,6 +102,18 @@ class CryptographyBackend(AbstractPQBackend):
         except Exception:
             return False
         return True
+
+    # ---- Classical secp256k1 ECDH -----------------------------------------
+
+    def ecdh_shared_secret(self, sk: bytes, pk: bytes) -> bytes:
+        """Compute ECDH shared secret from secp256k1 private key ``sk`` and
+        public key ``pk``.
+        """
+        signing_key = SigningKey.from_string(sk, curve=SECP256k1)
+        verifying_key = VerifyingKey.from_string(pk, curve=SECP256k1)
+        shared_point = signing_key.privkey.secret_multiplier * verifying_key.pubkey.point
+        # Use x-coordinate as shared secret (32 bytes)
+        return shared_point.x().to_bytes(32, "big")
 
     # ---- AES-256-GCM -----------------------------------------------------
 

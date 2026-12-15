@@ -78,6 +78,14 @@ class AbstractPQBackend(ABC):
     ) -> bool:
         """Verify an ML-DSA-87 signature. Returns ``True`` on success."""
 
+    # ---- Classical secp256k1 ECDH (hybrid memo support) -------------------
+
+    @abstractmethod
+    def ecdh_shared_secret(self, sk: bytes, pk: bytes) -> bytes:
+        """Compute ECDH shared secret from secp256k1 private key ``sk`` and
+        public key ``pk``. Returns the raw shared secret bytes.
+        """
+
     # ---- Symmetric encryption (AES-256-GCM) -----------------------------
 
     @abstractmethod
