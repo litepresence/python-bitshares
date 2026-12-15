@@ -1330,6 +1330,11 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                         raise ValueError("Invalid blind_input entry")
                 return Array(pairs)
 
+            if "pq_memo_key" in kwargs and kwargs["pq_memo_key"]:
+                pq_memo_key = Optional(PublicKeyVariant(kwargs["pq_memo_key"]))
+            else:
+                pq_memo_key = Optional(None)
+
             super().__init__(
                 OrderedDict(
                     [
@@ -1339,7 +1344,7 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                         ("to", ObjectId(kwargs["to"], "account")),
                         (
                             "pq_memo_key",
-                            Optional(PublicKeyVariant, kwargs["pq_memo_key"]),
+                            pq_memo_key,
                         ),
                         (
                             "blinding_factor",
