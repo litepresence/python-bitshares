@@ -111,12 +111,15 @@ def cmd_registry_format(args: argparse.Namespace) -> int:
         "fingerprint": args.fingerprint,
         "version": 1,
     }
+    if args.countersignature:
+        entry["witness_quorum"] = args.countersignature
     custom_id = operations["custom"]
     op = {
         "fee": {"amount": 0, "asset_id": "1.3.0"},
         "payer": args.account,
         "required_auths": [args.account],
-        "id": 0,
+        # BSIP-140 reserves custom_operation id 65000 for the PQ key registry.
+        "id": 65000,
         "data": json.dumps(entry),
     }
     # Plain dict values: Operation([id, dict]) works (raw values, no re-wrap).
@@ -175,6 +178,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_fmt.add_argument("account")
     p_fmt.add_argument("pq_key", help="recipient BTSKEM key")
     p_fmt.add_argument("fingerprint")
+    p_fmt.add_argument(
+        "--countersignature",
+        action="append",
+        default=[],
+        help="optional witness countersignature (may be repeated)",
+    )
     p_fmt.set_defaults(func=cmd_registry_format)
     p_reg.set_defaults(func=lambda a: (print("registry subcommand required"), 1)[1])
 
