@@ -45,6 +45,14 @@ from .registry_client import (
     encode_registry_entry,
     parse_registry_data,
 )
+from .canary import (
+    CANARY_MESSAGE,
+    CANARY_PUBLIC_KEY_B58,
+    CANARY_SEED,
+    CANARY_SIGNATURE_HEX,
+    is_secp256k1_compromised,
+    verify_canary,
+)
 
 __all__ = [
     "AbstractPQBackend",
@@ -73,4 +81,10 @@ __all__ = [
     "ConformanceResult",
     "ConformanceSuite",
     "ExchangeConformanceRunner",
+    "CANARY_MESSAGE",
+    "CANARY_PUBLIC_KEY_B58",
+    "CANARY_SEED",
+    "CANARY_SIGNATURE_HEX",
+    "is_secp256k1_compromised",
+    "verify_canary",
 ]
