@@ -953,11 +953,19 @@ class Asset_settle(GrapheneObject):
 
 class HtlcHash(Static_variant):
     elements = [Ripemd160, Sha1, Sha256, Hash160, Sha384]
+    # Weak hash algorithms rejected post-fork (BSIP-139 / WP-C3)
+    WEAK_HASH_IDS = {0, 1, 3}  # ripemd160, sha1, hash160
 
     def __init__(self, o):
+        from .pq.pq_format import get_pq_format, PQ_FORMAT_CURRENT
         id = o[0]
         if len(self.elements) <= id:
             raise Exception("Unknown HTLC Hashing method")
+        # Reject weak hashes in PQ format
+        if get_pq_format() == PQ_FORMAT_CURRENT and id in self.WEAK_HASH_IDS:
+            raise ValueError(
+                "HTLC hash algorithm %d (weak) not allowed in PQ format" % id
+            )
         data = self.elements[id](o[1])
         super().__init__(data, id)
 
