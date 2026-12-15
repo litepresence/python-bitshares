@@ -164,6 +164,14 @@ class PublicKeyVariant:
             raise ValueError("public key data must be bytes or hex string")
         self._type = int(type_id)
 
+        # Validate data size against KEY_TYPE_SIZES
+        expected_size = KEY_TYPE_SIZES.get(type_id)
+        if expected_size is not None and len(raw) != expected_size:
+            raise ValueError(
+                "Public key data for tag %r must be %d bytes, got %d"
+                % (type_id, expected_size, len(raw))
+            )
+
         # SLH-DSA: normalize data to include parameter-set byte (pset).
         # FIPS 205: SLH-DSA key data = pset byte (0x00=128s, 0x01=256s) + key.
         # If raw data is just the key bytes (32 or 64), prepend the pset byte
@@ -236,6 +244,11 @@ class PublicKeyVariant:
         body = buffer[pos : pos + data_size]
         if len(body) != data_size:
             raise ValueError("PublicKeyVariant: truncated data in from_buffer")
+        # Reject trailing bytes: wire format is exact-size, no extra data
+        if pos + data_size != len(buffer):
+            raise ValueError(
+                "PublicKeyVariant: trailing bytes after key data"
+            )
         return cls((type_id, prefix + body))
 
     @classmethod
@@ -294,7 +307,11 @@ class PublicKeyVariant:
         # stores pset+body; from_public_key_string must re-add the pset byte
         # derived from key length (32 → 0x00/128s, 64 → 0x01/256s).
         if type_id == KEY_TYPE_SLH_DSA:
-            if len(data) == 32:
+            if len(data) == 33 and data[0] == 0x00:
+                pass  # already has pset byte
+            elif len(data) == 65 and data[0] == 0x01:
+                pass  # already has pset byte
+            elif len(data) == 32:
                 data = bytes([0x00]) + data
             elif len(data) == 64:
                 data = bytes([0x01]) + data
@@ -358,6 +375,11 @@ class SignatureVariant:
     def __init__(self, type_id: int, key_ref: bytes, sig: bytes):
         if not isinstance(type_id, int):
             raise ValueError("signature type must be an int")
+        if type_id == KEY_TYPE_MLDSA_65:
+            raise ValueError(
+                "reserved signature type %r (ML-DSA-65) must not be used"
+                % (type_id,)
+            )
         if not isinstance(key_ref, (bytes, bytearray)) or len(key_ref) != 32:
             raise ValueError("key_ref must be 32 bytes")
         if not isinstance(sig, (bytes, bytearray)):
@@ -394,6 +416,11 @@ class SignatureVariant:
             raise ValueError("SignatureVariant: truncated tag")
         type_id = buffer[pos]
         pos += 1
+        if type_id == KEY_TYPE_MLDSA_65:
+            raise ValueError(
+                "SignatureVariant: reserved tag %r (ML-DSA-65) must not be decoded"
+                % (type_id,)
+            )
         if pos + cls.KEY_REF_SIZE > len(buffer):
             raise ValueError("SignatureVariant: truncated key_ref")
         key_ref = buffer[pos : pos + cls.KEY_REF_SIZE]
@@ -401,6 +428,11 @@ class SignatureVariant:
         sig = buffer[pos:]
         if len(sig) == 0:
             raise ValueError("SignatureVariant: missing signature bytes")
+        # Reject trailing bytes
+        if pos != len(buffer):
+            raise ValueError(
+                "SignatureVariant: trailing bytes after signature data"
+            )
         return cls(type_id, key_ref, sig)
 
     @classmethod
