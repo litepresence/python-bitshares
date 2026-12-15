@@ -90,7 +90,7 @@ class TestTransactionBuilderPQ(unittest.TestCase):
         )
         self.assertEqual(len(tb.ops), 1)
         op = tb.ops[0]
-        self.assertEqual(op.__class__.__name__, "Account_migrate_pq")
+        self.assertEqual(op.__class__.__name__, "Account_migrate_pq_operation")
         self.assertEqual(operations[op.__class__.__name__.lower()], 79)
         self.assertEqual(str(op["account"]), "1.2.123")
 

@@ -1236,8 +1236,8 @@ class Liquidity_pool_exchange(GrapheneObject):
             )
 
 
-class Account_migrate_pq(GrapheneObject):
-    """account_migrate_pq operation (BSIP-137 / WP-C2).
+class Account_migrate_pq_operation(GrapheneObject):
+    """account_migrate_pq_operation (BSIP-137 / WP-C2).
 
     Atomically replaces an account's owner and active authorities with
     post-quantum variant keys, proposal-compatible (submittable as a
@@ -1366,6 +1366,316 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                     ]
                 )
             )
+
+
+# Samet fund operations (tags 64-68)
+class Samet_fund_create_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("issuer", ObjectId(kwargs["issuer"], "account")),
+                        ("asset_id", ObjectId(kwargs["asset_id"], "asset")),
+                        ("amount", Asset(kwargs["amount"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Samet_fund_delete_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("issuer", ObjectId(kwargs["issuer"], "account")),
+                        ("fund_id", ObjectId(kwargs["fund_id"], "samet_fund")),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Samet_fund_update_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("issuer", ObjectId(kwargs["issuer"], "account")),
+                        ("fund_id", ObjectId(kwargs["fund_id"], "samet_fund")),
+                        ("new_options", AssetOptions(kwargs["new_options"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Samet_fund_borrow_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("borrower", ObjectId(kwargs["borrower"], "account")),
+                        ("fund_id", ObjectId(kwargs["fund_id"], "samet_fund")),
+                        ("amount", Asset(kwargs["amount"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Samet_fund_repay_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("borrower", ObjectId(kwargs["borrower"], "account")),
+                        ("fund_id", ObjectId(kwargs["fund_id"], "samet_fund")),
+                        ("amount", Asset(kwargs["amount"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+# Credit offer operations (tags 69-72)
+class Credit_offer_create_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("creator", ObjectId(kwargs["creator"], "account")),
+                        ("asset_id", ObjectId(kwargs["asset_id"], "asset")),
+                        ("amount", Asset(kwargs["amount"])),
+                        ("interest_rate", Uint16(kwargs["interest_rate"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Credit_offer_delete_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("creator", ObjectId(kwargs["creator"], "account")),
+                        ("offer_id", ObjectId(kwargs["offer_id"], "credit_offer")),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Credit_offer_update_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("creator", ObjectId(kwargs["creator"], "account")),
+                        ("offer_id", ObjectId(kwargs["offer_id"], "credit_offer")),
+                        ("new_amount", Optional(Asset(kwargs["new_amount"]))),
+                        ("new_interest_rate", Optional(Uint16(kwargs["new_interest_rate"]))),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Credit_offer_accept_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("acceptor", ObjectId(kwargs["acceptor"], "account")),
+                        ("offer_id", ObjectId(kwargs["offer_id"], "credit_offer")),
+                        ("amount", Asset(kwargs["amount"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+# Credit deal operations (tags 73-74, 76)
+class Credit_deal_repay_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("borrower", ObjectId(kwargs["borrower"], "account")),
+                        ("deal_id", ObjectId(kwargs["deal_id"], "credit_deal")),
+                        ("amount", Asset(kwargs["amount"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+class Credit_deal_expired_operation(GrapheneObject):
+    """Virtual operation - credit deal expired."""
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("deal_id", ObjectId(kwargs["deal_id"], "credit_deal")),
+                    ]
+                )
+            )
+
+
+class Credit_deal_update_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("borrower", ObjectId(kwargs["borrower"], "account")),
+                        ("deal_id", ObjectId(kwargs["deal_id"], "credit_deal")),
+                        ("new_amount", Optional(Asset(kwargs["new_amount"]))),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+# Liquidity pool update (tag 75)
+class Liquidity_pool_update_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("pool_id", ObjectId(kwargs["pool_id"], "liquidity_pool")),
+                        ("new_options", AssetOptions(kwargs["new_options"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+# Limit order update (tag 77)
+class Limit_order_update_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("order_id", ObjectId(kwargs["order_id"], "limit_order")),
+                        ("new_expiration", PointInTime(kwargs["new_expiration"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+# Recovery commitment (tag 80)
+class Recovery_commitment_operation(GrapheneObject):
+    """recovery_commitment_operation (BSIP-144 / WP-C2).
+
+    Allows an account to set a recovery commitment for protected profile.
+    """
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("account", ObjectId(kwargs["account"], "account")),
+                        ("recovery_key", PublicKey(kwargs["recovery_key"])),
+                        ("extensions", Set([])),
+                    ]
+                )
+            )
+
+
+# Backward-compatibility aliases
+Account_migrate_pq = Account_migrate_pq_operation
+Unblind_to_pq_account = Unblind_to_pq_account_operation
+Custom_operation = Custom
 
 
 fill_classmaps()

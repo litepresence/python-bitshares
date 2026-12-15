@@ -279,11 +279,13 @@ class TestPQMemoKATs(unittest.TestCase):
             self.ek, message=b"AES-256-GCM PQ memo plaintext", backend=self.backend
         )
         self.assertEqual(payload[0], PQ_MEMO_VERSION)
+        # Layout: version(1) + sender_ek(1568) + ct(1568) + classical_pubkey(33) + nonce(12) + (checksum(4)+message+tag(16))
         self.assertEqual(
             len(payload),
             1
             + MLKEM_1024_EK_LEN
             + MLKEM_1024_CT_LEN
+            + 33  # classical pubkey
             + 12
             + 16
             + len(b"AES-256-GCM PQ memo plaintext")

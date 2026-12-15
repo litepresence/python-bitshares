@@ -95,9 +95,9 @@ class TestCLIMigrate(unittest.TestCase):
             rc = cmd_migrate(ns)
         self.assertEqual(rc, 0)
         out = json.loads(buf.getvalue())
-        self.assertEqual(out["operation"], "account_migrate_pq")
+        self.assertEqual(out["operation"], "account_migrate_pq_operation")
         self.assertEqual(out["account"], "1.2.123")
-        self.assertEqual(out["op"][0], 79)  # account_migrate_pq id (core tag 79)
+        self.assertEqual(out["op"][0], 79)  # account_migrate_pq_operation id (core tag 79)
         self.assertIn("wire_hex", out)
         # wire starts with varint(79) = 0x4f
         self.assertTrue(out["wire_hex"].startswith("4f"))
@@ -131,7 +131,7 @@ class TestCLIPQMemo(unittest.TestCase):
 class TestCLIRegistry(unittest.TestCase):
     def test_registry_format(self):
         to_ek, ek, dk = _kem_keypair()
-        ns = argparse.Namespace(account="1.2.123", pq_key=to_ek, fingerprint="abc123")
+        ns = argparse.Namespace(account="1.2.123", pq_key=to_ek, fingerprint="abc123", countersignature=None)
         from io import StringIO
         import contextlib
 

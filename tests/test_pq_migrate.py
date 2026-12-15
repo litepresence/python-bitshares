@@ -11,7 +11,7 @@ import unittest
 
 from bitsharesbase.operationids import operations
 from bitsharesbase.objects import Operation
-from bitsharesbase.operations import Account_migrate_pq, getOperationClassForId
+from bitsharesbase.operations import Account_migrate_pq_operation as Account_migrate_pq, getOperationClassForId
 from bitsharesbase.pq.variants import (
     KEY_TYPE_MLDSA_65,
     KEY_TYPE_MLDSA_87,
@@ -32,13 +32,13 @@ def _make_key_auth(key_variant, weight=1):
 
 class TestAccountMigratePqRegistration(unittest.TestCase):
     def test_operation_registered(self):
-        self.assertIn("account_migrate_pq", operations)
-        op_id = operations["account_migrate_pq"]
+        self.assertIn("account_migrate_pq_operation", operations)
+        op_id = operations["account_migrate_pq_operation"]
         klass = getOperationClassForId(op_id)
         self.assertIs(klass, Account_migrate_pq)
 
     def test_operation_id_used_in_serializer(self):
-        op_id = operations["account_migrate_pq"]
+        op_id = operations["account_migrate_pq_operation"]
         raw = {
             "fee": {"amount": 0, "asset_id": "1.3.0"},
             "account": "1.2.123",
@@ -62,7 +62,7 @@ class TestAccountMigratePqRegistration(unittest.TestCase):
         }
         wrapped = Operation([op_id, dict(raw)])
         self.assertEqual(wrapped.id, op_id)
-        self.assertEqual(wrapped.name, "account_migrate_pq")
+        self.assertEqual(wrapped.name, "account_migrate_pq_operation")
         # Operation.__bytes__ prefixes the op id (varint) to the op bytes.
         self.assertEqual(
             bytes(wrapped), varint(op_id) + bytes(Account_migrate_pq(dict(raw)))
@@ -97,7 +97,7 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
         self.assertEqual(b1, b2)
 
     def test_round_trip_through_operation(self):
-        op_id = operations["account_migrate_pq"]
+        op_id = operations["account_migrate_pq_operation"]
         op = Account_migrate_pq(dict(self.raw))
         wrapped = Operation([op_id, dict(self.raw)])
         back = wrapped.operation

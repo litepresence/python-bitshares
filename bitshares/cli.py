@@ -43,25 +43,29 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     owner_keys = [_parse_key(k) for k in args.owner_key]
     active_keys = [_parse_key(k) for k in args.active_key]
 
-    def _key_list(keys):
-        return [[key, 1] for key in keys]
+    def _permission(keys, threshold):
+        """Build a Permission object with PQ key_auths."""
+        return {
+            "weight_threshold": threshold,
+            "account_auths": [],
+            "key_auths": [],
+            "pq_key_auths": [[key, 1] for key in keys],
+        }
 
     fee = {"amount": args.fee_amount, "asset_id": args.fee_asset}
     op = Account_migrate_pq(
         {
             "fee": fee,
             "account": args.account,
-            "new_owner_threshold": args.owner_threshold,
-            "new_owner_keys": _key_list(owner_keys),
-            "new_active_threshold": args.active_threshold,
-            "new_active_keys": _key_list(active_keys),
+            "owner": _permission(owner_keys, args.owner_threshold),
+            "active": _permission(active_keys, args.active_threshold),
             "extensions": [],
         }
     )
-    op_id = operations["account_migrate_pq"]
+    op_id = operations["account_migrate_pq_operation"]
     out = {
         "op": [op_id, op.json()],
-        "operation": "account_migrate_pq",
+        "operation": "account_migrate_pq_operation",
         "account": args.account,
         "wire_hex": (varint(op_id) + bytes(op)).hex(),
     }
@@ -113,7 +117,7 @@ def cmd_registry_format(args: argparse.Namespace) -> int:
     }
     if args.countersignature:
         entry["witness_quorum"] = args.countersignature
-    custom_id = operations["custom"]
+    custom_id = operations["custom_operation"]
     op = {
         "fee": {"amount": 0, "asset_id": "1.3.0"},
         "payer": args.account,

@@ -1,85 +1,120 @@
 # -*- coding: utf-8 -*-
-#: Operation ids
+#: Operation ids - MUST match core graphene::protocol::operation static_variant order exactly (tags 0-80)
+#: Core uses _operation suffix for all operations; Python mirrors this for consistency.
 ops = [
-    "transfer",
-    "limit_order_create",
-    "limit_order_cancel",
-    "call_order_update",
-    "fill_order",
-    "account_create",
-    "account_update",
-    "account_whitelist",
-    "account_upgrade",
-    "account_transfer",
-    "asset_create",
-    "asset_update",
-    "asset_update_bitasset",
-    "asset_update_feed_producers",
-    "asset_issue",
-    "asset_reserve",
-    "asset_fund_fee_pool",
-    "asset_settle",
-    "asset_global_settle",
-    "asset_publish_feed",
-    "witness_create",
-    "witness_update",
-    "proposal_create",
-    "proposal_update",
-    "proposal_delete",
-    "withdraw_permission_create",
-    "withdraw_permission_update",
-    "withdraw_permission_claim",
-    "withdraw_permission_delete",
-    "committee_member_create",
-    "committee_member_update",
-    "committee_member_update_global_parameters",
-    "vesting_balance_create",
-    "vesting_balance_withdraw",
-    "worker_create",
-    "custom",
-    "assert",
-    "balance_claim",
-    "override_transfer",
-    "transfer_to_blind",
-    "blind_transfer",
-    "transfer_from_blind",
-    "asset_settle_cancel",
-    "asset_claim_fees",
-    "fba_distribute",
-    "bid_collateral",
-    "execute_bid",
-    "asset_claim_pool",
-    "asset_update_issuer",
-    "htlc_create",
-    "htlc_redeem",
-    "htlc_redeemed",
-    "htlc_extend",
-    "htlc_refund",
+    # 0-5: Basic transfers and orders
+    "transfer_operation",
+    "limit_order_create_operation",
+    "limit_order_cancel_operation",
+    "call_order_update_operation",
+    "fill_order_operation",           # VIRTUAL
+    "account_create_operation",
+    # 6-9: Account operations
+    "account_update_operation",
+    "account_whitelist_operation",
+    "account_upgrade_operation",
+    "account_transfer_operation",
+    # 10-19: Asset operations
+    "asset_create_operation",
+    "asset_update_operation",
+    "asset_update_bitasset_operation",
+    "asset_update_feed_producers_operation",
+    "asset_issue_operation",
+    "asset_reserve_operation",
+    "asset_fund_fee_pool_operation",
+    "asset_settle_operation",
+    "asset_global_settle_operation",
+    "asset_publish_feed_operation",
+    # 20-21: Witness operations
+    "witness_create_operation",
+    "witness_update_operation",
+    # 22-24: Proposal operations
+    "proposal_create_operation",
+    "proposal_update_operation",
+    "proposal_delete_operation",
+    # 25-28: Withdraw permission operations
+    "withdraw_permission_create_operation",
+    "withdraw_permission_update_operation",
+    "withdraw_permission_claim_operation",
+    "withdraw_permission_delete_operation",
+    # 29-31: Committee member operations
+    "committee_member_create_operation",
+    "committee_member_update_operation",
+    "committee_member_update_global_parameters_operation",
+    # 32-33: Vesting balance operations
+    "vesting_balance_create_operation",
+    "vesting_balance_withdraw_operation",
+    # 34: Worker
+    "worker_create_operation",
+    # 35: Custom
+    "custom_operation",
+    # 36: Assert
+    "assert_operation",
+    # 37: Balance claim
+    "balance_claim_operation",
+    # 38: Override transfer
+    "override_transfer_operation",
+    # 39-41: Confidential operations (blind)
+    "transfer_to_blind_operation",
+    "blind_transfer_operation",
+    "transfer_from_blind_operation",
+    # 42: Asset settle cancel (VIRTUAL)
+    "asset_settle_cancel_operation",
+    # 43: Asset claim fees
+    "asset_claim_fees_operation",
+    # 44: FBA distribute (VIRTUAL)
+    "fba_distribute_operation",
+    # 45-46: Bid collateral
+    "bid_collateral_operation",
+    "execute_bid_operation",          # VIRTUAL
+    # 47: Asset claim pool
+    "asset_claim_pool_operation",
+    # 48: Asset update issuer
+    "asset_update_issuer_operation",
+    # 49-53: HTLC operations
+    "htlc_create_operation",
+    "htlc_redeem_operation",
+    "htlc_redeemed_operation",        # VIRTUAL
+    "htlc_extend_operation",
+    "htlc_refund_operation",          # VIRTUAL
+    # 54-56: Custom authority operations
     "custom_authority_create_operation",
     "custom_authority_update_operation",
     "custom_authority_delete_operation",
+    # 57-58: Ticket operations
     "ticket_create_operation",
     "ticket_update_operation",
-    "liquidity_pool_create",
-    "liquidity_pool_delete",
-    "liquidity_pool_deposit",
-    "liquidity_pool_withdraw",
-    "liquidity_pool_exchange",
-    # unblind_to_pq_account_operation converts a blinded balance to a regular
-    # account balance during the PQ migration exit window (BSIP-141 / WP-C2).
-    # Core reservation is id 78.
-    # Credit deal update and limit order update are tags 76 and 77 in core.
-    "credit_deal_update",
-    "limit_order_update",
+    # 59-63: Liquidity pool operations
+    "liquidity_pool_create_operation",
+    "liquidity_pool_delete_operation",
+    "liquidity_pool_deposit_operation",
+    "liquidity_pool_withdraw_operation",
+    "liquidity_pool_exchange_operation",
+    # 64-68: Samet fund operations
+    "samet_fund_create_operation",
+    "samet_fund_delete_operation",
+    "samet_fund_update_operation",
+    "samet_fund_borrow_operation",
+    "samet_fund_repay_operation",
+    # 69-72: Credit offer operations
+    "credit_offer_create_operation",
+    "credit_offer_delete_operation",
+    "credit_offer_update_operation",
+    "credit_offer_accept_operation",
+    # 73-75: Credit deal and liquidity pool update
+    "credit_deal_repay_operation",
+    "credit_deal_expired_operation",  # VIRTUAL
+    "liquidity_pool_update_operation",
+    # 76-77: Credit deal update and limit order update
+    "credit_deal_update_operation",
+    "limit_order_update_operation",
+    # 78-79: PQ migration operations
     "unblind_to_pq_account_operation",
-    # account_migrate_pq migrates an account's authority to post-quantum keys
-    # (BSIP-137 / WP-C2). Core reservation is id 79.
-    "account_migrate_pq",
+    "account_migrate_pq_operation",
+    # 80: Recovery commitment
+    "recovery_commitment_operation",
 ]
 operations = {o: ops.index(o) for o in ops}
-# Override PQ operation indices to match core tag numbers (78 and 79)
-operations["unblind_to_pq_account_operation"] = 78
-operations["account_migrate_pq"] = 79
 
 
 def getOperationNameForId(i):

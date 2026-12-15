@@ -80,6 +80,14 @@ def AccountId(asset):
 
 
 class Memo(GrapheneObject):
+    """Memo field supporting both legacy and PQ formats (BSIP-139).
+
+    Legacy format (pre-PQ): from, to, nonce, message (secp256k1 ECIES)
+    PQ format (post-PQ): adds gated pq_ciphertext field with canonical PQ payload
+
+    The pq_ciphertext field is serialized only when pq_format is "current".
+    In legacy format, it emits zero bytes.
+    """
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -88,6 +96,7 @@ class Memo(GrapheneObject):
                 kwargs = args[0]
             prefix = kwargs.pop("prefix", default_prefix)
             if "message" in kwargs and kwargs["message"]:
+                # Legacy memo path
                 super().__init__(
                     OrderedDict(
                         [
@@ -98,6 +107,21 @@ class Memo(GrapheneObject):
                         ]
                     )
                 )
+            elif "pq_ciphertext" in kwargs and kwargs["pq_ciphertext"]:
+                # PQ memo path - gated field
+                from .pq.pq_format import pq_format, PQ_FORMAT_CURRENT
+                with pq_format(PQ_FORMAT_CURRENT):
+                    super().__init__(
+                        OrderedDict(
+                            [
+                                ("from", PublicKey(kwargs["from"], prefix=prefix)),
+                                ("to", PublicKey(kwargs["to"], prefix=prefix)),
+                                ("nonce", Uint64(int(kwargs["nonce"]))),
+                                ("message", Bytes(kwargs.get("message", b""))),
+                                ("pq_ciphertext", Optional(Bytes(kwargs["pq_ciphertext"]))),
+                            ]
+                        )
+                    )
             else:
                 super().__init__(None)
 
