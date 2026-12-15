@@ -163,6 +163,26 @@ class PublicKeyVariant:
         elif not isinstance(raw, (bytes, bytearray)):
             raise ValueError("public key data must be bytes or hex string")
         self._type = int(type_id)
+
+        # SLH-DSA: normalize data to include parameter-set byte (pset).
+        # FIPS 205: SLH-DSA key data = pset byte (0x00=128s, 0x01=256s) + key.
+        # If raw data is just the key bytes (32 or 64), prepend the pset byte
+        # derived from length so wire→object→string→object round-trips are
+        # byte-identical with from_buffer / from_public_key_string.
+        if type_id == KEY_TYPE_SLH_DSA:
+            if len(raw) == 32:
+                raw = bytes([0x00]) + raw
+            elif len(raw) == 64:
+                raw = bytes([0x01]) + raw
+            elif len(raw) < 1:
+                raise ValueError(
+                    "SLH-DSA key data must include parameter-set byte"
+                )
+            elif raw[0] not in (0x00, 0x01):
+                raise ValueError(
+                    "SLH-DSA parameter-set byte must be 0x00 (128s) or 0x01 (256s)"
+                )
+
         self._raw = bytes(raw)
 
     @property
@@ -268,6 +288,22 @@ class PublicKeyVariant:
         if prefix not in TYPE_BY_PREFIX:
             raise ValueError("unknown base58 key prefix %r" % (prefix,))
         type_id = TYPE_BY_PREFIX[prefix]
+
+        # SLH-DSA: normalize data to include the parameter-set byte so that
+        # wire→object→string→object round-trips are byte-identical. from_buffer
+        # stores pset+body; from_public_key_string must re-add the pset byte
+        # derived from key length (32 → 0x00/128s, 64 → 0x01/256s).
+        if type_id == KEY_TYPE_SLH_DSA:
+            if len(data) == 32:
+                data = bytes([0x00]) + data
+            elif len(data) == 64:
+                data = bytes([0x01]) + data
+            else:
+                raise ValueError(
+                    "SLH-DSA key data must be 32 (128s) or 64 (256s) bytes, got %d"
+                    % len(data)
+                )
+
         return cls((type_id, data))
 
     @classmethod

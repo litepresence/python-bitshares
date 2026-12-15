@@ -45,6 +45,15 @@ from .registry_client import (
     encode_registry_entry,
     parse_registry_data,
 )
+from .variants import (
+    PublicKeyVariant,
+    SignatureVariant,
+    KEY_TYPE_MLDSA_87,
+    KEY_TYPE_MLDSA_65,
+    KEY_TYPE_SLH_DSA,
+    KEY_TYPE_SHA256_COMMITMENT,
+    KEY_TYPE_SIZES,
+)
 from .canary import (
     CANARY_MESSAGE,
     CANARY_PUBLIC_KEY_B58,
@@ -87,4 +96,11 @@ __all__ = [
     "CANARY_SIGNATURE_HEX",
     "is_secp256k1_compromised",
     "verify_canary",
+    "PublicKeyVariant",
+    "SignatureVariant",
+    "KEY_TYPE_MLDSA_87",
+    "KEY_TYPE_MLDSA_65",
+    "KEY_TYPE_SLH_DSA",
+    "KEY_TYPE_SHA256_COMMITMENT",
+    "KEY_TYPE_SIZES",
 ]

@@ -145,7 +145,8 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         self.assertEqual(s, back.to_public_key_string())
 
     def test_slh_dsa_base58_round_trip(self):
-        data = bytes([0x05]) * 64
+        # SLH-DSA-256s: pset byte 0x01 + 64-byte key
+        data = b"\x01" + bytes([0x05]) * 64
         pk = PublicKeyVariant((KEY_TYPE_SLH_DSA, data))
         s = pk.to_public_key_string()
         self.assertEqual(s[:6], "BTSLHS")
