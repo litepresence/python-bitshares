@@ -26,6 +26,7 @@ from graphenebase.types import (
     Sha256,
     Hash160,
 )
+from graphenebase.types import Hash as GrapheneHash
 
 from .account import PublicKey
 from .objects import (
@@ -42,6 +43,7 @@ from .objects import (
     Operation,
     Permission,
     PublicKeyWeightPair,
+    Sha384,
     Price,
     PriceFeed,
     Worker_initializer,
@@ -950,7 +952,7 @@ class Asset_settle(GrapheneObject):
 
 
 class HtlcHash(Static_variant):
-    elements = [Ripemd160, Sha1, Sha256, Hash160]
+    elements = [Ripemd160, Sha1, Sha256, Hash160, Sha384]
 
     def __init__(self, o):
         id = o[0]

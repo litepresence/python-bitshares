@@ -23,7 +23,15 @@ from graphenebase.types import (
     Void,
     VoteId,
     Ripemd160,
+    Hash,
 )
+
+# Sha384 is not available in graphenebase.types; define locally for HTLC support.
+class Sha384(Hash):
+    def __init__(self, a):
+        assert len(a) == 96, "Require 96 char long hex"
+        super().__init__(a)
+
 
 from .account import Address, PublicKey
 from .objecttypes import object_type
