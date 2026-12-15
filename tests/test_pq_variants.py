@@ -183,7 +183,8 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592, "BTSMLD"),
             (KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952, "BTSMLD65"),
-            (KEY_TYPE_SLH_DSA, bytes([0x05]) * 64, "BTSLHS"),
+            # SLH-DSA: input 64 bytes (256s) -> constructor adds pset byte 0x01 -> stored as 65 bytes
+            (KEY_TYPE_SLH_DSA, bytes([0x01]) + bytes([0x05]) * 64, "BTSLHS"),
             (KEY_TYPE_SHA256_COMMITMENT, bytes.fromhex("06" * 32), "BTSCOM"),
         ]
         for type_id, data, expected_prefix in cases:

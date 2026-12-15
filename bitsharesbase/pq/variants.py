@@ -119,20 +119,24 @@ def _checksum(data: bytes, use_sha384: bool) -> bytes:
 
 
 def _base58_check_encode(data: bytes, prefix: str, use_sha384: bool) -> str:
+    """Encode data with checksum. For PQ keys, data MUST include the tag byte as first byte.
+    Matches core: SHA-384(tag || data) truncated to 4 bytes, then base58(tag || data || checksum)."""
     checksum = _checksum(data, use_sha384)
     return prefix + base58encode(hexlify(data + checksum).decode("ascii"))
 
 
 def _base58_check_decode(body: str, use_sha384: bool) -> bytes:
+    """Decode base58 with checksum verification. Returns the full payload including tag byte.
+    Matches core: payload is [tag][data][checksum], verify SHA-384(tag||data)[:4] == checksum."""
     raw = unhexlify(base58decode(body))
     if len(raw) < 5:
         raise ValueError("base58 payload too short for checksum")
-    data = raw[:-4]
+    payload = raw[:-4]
     checksum = raw[-4:]
-    expected = _checksum(data, use_sha384)
+    expected = _checksum(payload, use_sha384)
     if checksum != expected:
         raise ValueError("base58 checksum did not match")
-    return data
+    return payload
 
 
 class PublicKeyVariant:
@@ -264,13 +268,17 @@ class PublicKeyVariant:
             return self.to_kem_string()
         prefix = PREFIX_BY_TYPE[self.type] if address_prefix is None else address_prefix
         use_sha384 = True
-        return _base58_check_encode(self._raw, prefix, use_sha384)
+        # Core format: [tag][data] -> SHA-384 checksum -> base58([tag][data][checksum])
+        payload = bytes([self._type]) + self._raw
+        return _base58_check_encode(payload, prefix, use_sha384)
 
     def to_string(self, address_prefix: Optional[str] = None) -> str:
         return self.to_public_key_string(address_prefix)
 
     def to_kem_string(self) -> str:
-        return _base58_check_encode(self._raw, PREFIX_KEM, True)
+        # KEM keys use sentinel tag 0xFF; include tag in checksum per core convention
+        payload = bytes([0xFF]) + self._raw
+        return _base58_check_encode(payload, PREFIX_KEM, True)
 
     @classmethod
     def from_public_key_string(
@@ -297,10 +305,20 @@ class PublicKeyVariant:
             )
         body = public_key[len(prefix) :]
         use_sha384 = True
-        data = _base58_check_decode(body, use_sha384)
+        # Core format: base58 decodes to [tag][data][checksum], _base58_check_decode returns [tag][data]
+        payload = _base58_check_decode(body, use_sha384)
+        if len(payload) < 1:
+            raise ValueError("decoded payload too short (missing tag)")
+        type_id = payload[0]
+        data = payload[1:]
+
         if prefix not in TYPE_BY_PREFIX:
             raise ValueError("unknown base58 key prefix %r" % (prefix,))
-        type_id = TYPE_BY_PREFIX[prefix]
+        expected_type = TYPE_BY_PREFIX[prefix]
+        if type_id != expected_type:
+            raise ValueError(
+                "PQ public key prefix %s does not match tag %d" % (prefix, type_id)
+            )
 
         # SLH-DSA: normalize data to include the parameter-set byte so that
         # wire→object→string→object round-trips are byte-identical. from_buffer
@@ -332,8 +350,11 @@ class PublicKeyVariant:
             raise ValueError("Expecting key to begin with %s, got %r" % (prefix, s))
         body = s[len(prefix) :]
         use_sha384 = True
-        data = _base58_check_decode(body, use_sha384)
-        # KEM keys use sentinel tag 0xFF (not a valid pq_public_key_type tag)
+        # Core format: base58 decodes to [tag][data][checksum], _base58_check_decode returns [tag][data]
+        payload = _base58_check_decode(body, use_sha384)
+        if len(payload) < 1 or payload[0] != 0xFF:
+            raise ValueError("KEM key payload must start with tag 0xFF")
+        data = payload[1:]
         return cls((0xFF, data))
 
     @classmethod
@@ -428,8 +449,8 @@ class SignatureVariant:
         sig = buffer[pos:]
         if len(sig) == 0:
             raise ValueError("SignatureVariant: missing signature bytes")
-        # Reject trailing bytes
-        if pos != len(buffer):
+        # Reject trailing bytes - we must consume the entire buffer
+        if pos + len(sig) != len(buffer):
             raise ValueError(
                 "SignatureVariant: trailing bytes after signature data"
             )
