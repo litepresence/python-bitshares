@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """PQ variant key and signature serialization (BSIP-137 / WP-P1).
 
-Wire format (varbytes): ``[varint type][varint length][raw data]``,
-byte-identical to core's ``fc::static_variant`` serialization for
-``public_key_type`` / ``signature_type`` (S-1/S-2).
+Wire format (exact-size, no length prefix): ``[tag byte][raw data]``,
+byte-identical to core's pq_key.hpp / pq_signature.hpp pack:
+``uint8(tag) || data(N bytes)``. This is NOT varbytes — there is no
+length prefix between tag and data.
 
 Base58 strings carry a prefix that implies the key type:
 
@@ -52,10 +53,12 @@ PREFIX_KEM = "BTSKEM"
 PREFIX_MLD = PREFIX_MLDSA_87
 
 # Informational raw byte sizes for fixed-size variants. Serialization is
-# varbytes-driven (never hard-coded); these sizes are validation hints only.
+# exact-size (never hard-coded); these sizes are used in validation via
+# KEY_TYPE_SIZES.
 KEY_TYPE_SIZES = {
     KEY_TYPE_MLDSA_87: 2592,
     KEY_TYPE_MLDSA_65: 1952,
+    KEY_TYPE_SLH_DSA: None,  # variable: 32 (128s) or 64 (256s) after pset byte
     KEY_TYPE_SHA256_COMMITMENT: 32,
 }
 
@@ -137,11 +140,12 @@ class PublicKeyVariant:
 
     Instances are created from ``(type, data)`` where ``type`` is a stable
     variant tag and ``data`` is the raw key bytes (or a hex string).
-    Serializes as ``[varint type][varint length][data]``.
+    Serializes as ``[tag byte][raw data]`` — exact-size, NO length prefix.
     """
 
-    # All five tags carry variable-length payloads; varbytes (not a fixed size)
-    # is the source of truth. Sizes in KEY_TYPE_SIZES are validation hints only.
+    # All tags carry variable-length payloads; exact-size serialization (no
+    # length prefix) is the source of truth. Sizes in KEY_TYPE_SIZES are
+    # validation references.
     def __init__(self, o):
         if isinstance(o, PublicKeyVariant):
             type_id = o.type
