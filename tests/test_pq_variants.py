@@ -88,10 +88,9 @@ class TestPublicKeyVariantWire(unittest.TestCase):
         self.assertEqual(wire[98:], mldsa)
         self.assertEqual(len(wire), 1 + 32 + 4692)
 
-    def test_all_four_key_types_round_trip(self):
+    def test_three_key_types_round_trip(self):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592),
-            (KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952),
             # SLH-DSA data starts with the parameter-set byte: 0x00 = 128s (32-byte key).
             (KEY_TYPE_SLH_DSA, b"\x00" + bytes([0x05]) * 32),
             (KEY_TYPE_SHA256_COMMITMENT, bytes.fromhex("06" * 32)),
@@ -106,7 +105,7 @@ class TestPublicKeyVariantWire(unittest.TestCase):
     def test_from_buffer_round_trip(self):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x02]) * 2592),
-            (KEY_TYPE_MLDSA_65, bytes([0x03]) * 1952),
+            # ML-DSA-65 (tag 1) is reserved and rejected - not included in round-trip
             (KEY_TYPE_SLH_DSA, b"\x01" + bytes([0x04]) * 64),
             (KEY_TYPE_SHA256_COMMITMENT, bytes([0x05]) * 32),
         ]
@@ -115,6 +114,17 @@ class TestPublicKeyVariantWire(unittest.TestCase):
             back = PublicKeyVariant.from_buffer(pk.to_buffer())
             self.assertEqual(back.type, type_id)
             self.assertEqual(back.data, data)
+
+    def test_mldsa65_tag_rejected(self):
+        """ML-DSA-65 (tag 1) is reserved and must be rejected during decode."""
+        with self.assertRaises(ValueError):
+            PublicKeyVariant.from_buffer(
+                bytes([KEY_TYPE_MLDSA_65]) + bytes([0x03]) * 1952
+            )
+        with self.assertRaises(ValueError):
+            PublicKeyVariant.from_hex(
+                "01" + "03" * 1952
+            )
 
     def test_unknown_type_rejected(self):
         with self.assertRaises(ValueError):

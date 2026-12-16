@@ -229,12 +229,16 @@ class PublicKeyVariant:
             raise ValueError("PublicKeyVariant: truncated tag in from_buffer")
         type_id = buffer[pos]
         pos += 1
+        # Reject reserved tag 1 (ML-DSA-65) - not implemented
+        if type_id == KEY_TYPE_MLDSA_65:
+            raise ValueError(
+                "PublicKeyVariant: reserved tag %r (ML-DSA-65) must not be decoded"
+                % (type_id,)
+            )
         # Read exact-size data based on tag (no varint length prefix).
         prefix = b""
         if type_id == KEY_TYPE_MLDSA_87:
             data_size = 2592
-        elif type_id == KEY_TYPE_MLDSA_65:
-            data_size = 1952
         elif type_id == KEY_TYPE_SLH_DSA:
             # SLH-DSA: the parameter-set byte is part of the key payload.
             if pos >= len(buffer):
