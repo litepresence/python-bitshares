@@ -222,22 +222,32 @@ def authority_class(authority) -> str:
     classical_reaches = threshold > 0 and classical_weight >= threshold
     pq_reaches = threshold > 0 and pq_weight >= threshold
 
-    if classical_count > 0 and pq_count > 0:
-        if classical_reaches and pq_reaches:
-            return AUTHORITY_AND_HYBRID  # Both independently sufficient
-        if pq_reaches:
-            return AUTHORITY_PQ_ONLY  # Only PQ alone sufficient
-        if classical_reaches:
-            return AUTHORITY_CLASSICAL_ONLY  # Only classical alone sufficient
-        return AUTHORITY_AND_HYBRID  # Neither alone sufficient, both needed
+    # No keys at all → classical-only
+    if classical_count == 0 and pq_count == 0:
+        return AUTHORITY_CLASSICAL_ONLY
+
+    # PQ alone suffices → pq-only, regardless of classical presence (A3 §4.12)
     if pq_reaches:
         return AUTHORITY_PQ_ONLY
-    if classical_reaches:
-        return AUTHORITY_CLASSICAL_ONLY
-    # Neither reaches threshold
-    if pq_count > 0:
+
+    # Only PQ keys exist (but PQ doesn't reach threshold) → pq-only
+    if pq_count > 0 and classical_count == 0:
         return AUTHORITY_PQ_ONLY
-    return AUTHORITY_CLASSICAL_ONLY
+
+    # Only classical keys exist and classical suffices → classical-only
+    if classical_reaches and pq_count == 0:
+        return AUTHORITY_CLASSICAL_ONLY
+
+    # Neither leg alone suffices, but both together do → and-hybrid
+    if (
+        not classical_reaches
+        and not pq_reaches
+        and classical_weight + pq_weight >= threshold
+    ):
+        return AUTHORITY_AND_HYBRID
+
+    # Everything else → mixed
+    return AUTHORITY_MIXED
 
 
 def authority_weight(authority) -> int:

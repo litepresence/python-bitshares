@@ -176,16 +176,32 @@ def authority_class(authority: Any) -> str:
     classical_reaches = threshold > 0 and classical_weight >= threshold
     pq_reaches = threshold > 0 and pq_weight >= threshold
 
-    if classical_count > 0 and pq_count > 0:
-        return "and-hybrid"
+    # No keys at all → classical-only
+    if classical_count == 0 and pq_count == 0:
+        return "classical-only"
+
+    # PQ alone suffices → pq-only, regardless of classical presence (A3 §4.12)
     if pq_reaches:
         return "pq-only"
-    if classical_reaches:
-        return "classical-only"
-    # Neither reaches threshold - classify based on which family has keys
-    if pq_count > 0:
+
+    # Only PQ keys exist (but PQ doesn't reach threshold) → pq-only
+    if pq_count > 0 and classical_count == 0:
         return "pq-only"
-    return "classical-only"
+
+    # Only classical keys exist and classical suffices → classical-only
+    if classical_reaches and pq_count == 0:
+        return "classical-only"
+
+    # Neither leg alone suffices, but both together do → and-hybrid
+    if (
+        not classical_reaches
+        and not pq_reaches
+        and classical_weight + pq_weight >= threshold
+    ):
+        return "and-hybrid"
+
+    # Everything else → mixed
+    return "mixed"
 
 
 def migration_class(chain_parameters: Any, authority: Any = None) -> str:

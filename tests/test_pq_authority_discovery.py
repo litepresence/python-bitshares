@@ -21,6 +21,7 @@ import unittest
 from bitsharesbase.pq.authority import (
     AUTHORITY_MIXED,
     AUTHORITY_PQ_ONLY,
+    authority_class,
     potential_signatures_pq,
     required_signatures_pq,
     verify_account_authority,
@@ -191,6 +192,62 @@ class TestPotentialSignaturesPQ(unittest.TestCase):
         auth = make_authority(weight_threshold=1)
         result = potential_signatures_pq(auth)
         self.assertEqual(result["pq"], [])
+
+
+class TestAuthorityClass(unittest.TestCase):
+    """authority_class returns the correct four-class label per A3 §4.12."""
+
+    def test_classical_only(self):
+        """Only classical keys, classical reaches threshold → classical-only."""
+        auth = make_authority(
+            weight_threshold=1,
+            key_auths=[["BTS" + "1" * 32, 1]],
+        )
+        self.assertEqual(authority_class(auth), "classical-only")
+
+    def test_pq_only(self):
+        """Only PQ keys, PQ reaches threshold → pq-only."""
+        auth = make_authority(
+            weight_threshold=1,
+            pq_key_auths=[[mldsa_key(), 1]],
+        )
+        self.assertEqual(authority_class(auth), "pq-only")
+
+    def test_pq_only_with_classical_present(self):
+        """PQ reaches threshold with classical keys also present → pq-only."""
+        auth = make_authority(
+            weight_threshold=1,
+            key_auths=[["BTS" + "1" * 32, 1]],
+            pq_key_auths=[[mldsa_key(), 1]],
+        )
+        self.assertEqual(authority_class(auth), "pq-only")
+
+    def test_classical_suffices_pq_present(self):
+        """Classical reaches threshold, PQ present but insufficient → mixed."""
+        auth = make_authority(
+            weight_threshold=5,
+            key_auths=[["BTS" + "1" * 32, 5]],
+            pq_key_auths=[[mldsa_key(), 1]],
+        )
+        self.assertEqual(authority_class(auth), "mixed")
+
+    def test_and_hybrid(self):
+        """Neither alone suffices, both together do → and-hybrid."""
+        auth = make_authority(
+            weight_threshold=2,
+            key_auths=[["BTS" + "1" * 32, 1]],
+            pq_key_auths=[[mldsa_key(), 1]],
+        )
+        self.assertEqual(authority_class(auth), "and-hybrid")
+
+    def test_both_reach_threshold(self):
+        """Both classical and PQ reach threshold → pq-only (PQ suffices)."""
+        auth = make_authority(
+            weight_threshold=1,
+            key_auths=[["BTS" + "1" * 32, 1]],
+            pq_key_auths=[[mldsa_key(), 1]],
+        )
+        self.assertEqual(authority_class(auth), "pq-only")
 
 
 if __name__ == "__main__":
