@@ -85,6 +85,7 @@ class WalletV2:
         self._tier: str = ARGON2ID_TIER_LIGHT
         self._master_ct: Optional[dict] = None  # {nonce, ct, tag} hex
         self._keys: dict[str, dict] = {}  # pubkey -> {nonce, ct, tag} hex
+        self._pq_keys: dict[str, dict] = {}  # pubkey -> {nonce, ct, tag} hex (PQ keys)
         self._path: Optional[str] = None
 
     # ---- creation ---------------------------------------------------------
@@ -210,6 +211,39 @@ class WalletV2:
     def get_public_keys(self):
         return list(self._keys.keys())
 
+    def get_pq_keys(self):
+        return list(self._pq_keys.keys())
+
+    def add_pq_key(self, pq_private_key: bytes, public_key) -> None:
+        """Encrypt a PQ private key (ML-DSA seed or ML-KEM decapsulation key)
+        under the master key and store it keyed by public key string."""
+        if self._locked:
+            raise WalletV2Locked("wallet is locked")
+        if self._master_key is None:
+            raise WalletV2Error("no master key")
+        pub = self._pub(public_key)
+        nonce = os.urandom(12)
+        ct, tag = self.be.aes_gcm_encrypt(self._master_key, nonce, pq_private_key)
+        self._pq_keys[pub] = {"nonce": nonce.hex(), "ct": ct.hex(), "tag": tag.hex()}
+
+    def get_pq_key(self, public_key) -> bytes:
+        """Decrypt and return the PQ private key stored for ``public_key``."""
+        if self._locked:
+            raise WalletV2Locked("wallet is locked")
+        if self._master_key is None:
+            raise WalletV2Error("no master key")
+        pub = self._pub(public_key)
+        entry = self._pq_keys.get(pub)
+        if entry is None:
+            raise KeyError("no PQ private key for %s" % pub)
+        try:
+            nonce = bytes.fromhex(entry["nonce"])
+            ct = bytes.fromhex(entry["ct"])
+            tag = bytes.fromhex(entry["tag"])
+            return self.be.aes_gcm_decrypt(self._master_key, nonce, ct, tag)
+        except Exception as exc:
+            raise WalletV2Error("failed to decrypt PQ private key") from exc
+
     # ---- persistence ------------------------------------------------------
 
     def save(self, path: Optional[str] = None) -> None:
@@ -231,6 +265,7 @@ class WalletV2:
             "salt": self._salt.hex(),
             "master_key": self._master_ct,
             "keys": self._keys,
+            "pq_keys": self._pq_keys,
         }
         with open(path, "w") as f:
             json.dump(data, f)
@@ -254,6 +289,7 @@ class WalletV2:
         self._kdf_params = Argon2idParams(**kdf_params)
         self._master_ct = data["master_key"]
         self._keys = data.get("keys", {})
+        self._pq_keys = data.get("pq_keys", {})
         self._locked = True
         self._master_key = None
         self._path = path
