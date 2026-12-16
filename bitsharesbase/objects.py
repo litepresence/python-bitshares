@@ -265,6 +265,27 @@ class PublicKeyWeightPair(GrapheneObject):
         )
 
 
+class ProtectedProfile(GrapheneObject):
+    """Protected account profile (Fork 2, opt-in)."""
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("owner_change_delay_sec", Uint32(kwargs.get("owner_change_delay_sec", 604800))),
+                        ("recovery_contest_period_sec", Uint32(kwargs.get("recovery_contest_period_sec", 86400))),
+                        ("guardians", Array([ObjectId(x, "account") for x in kwargs.get("guardians", [])])),
+                        ("vault_mode", Bool(kwargs.get("vault_mode", False))),
+                        ("light_profile", Bool(kwargs.get("light_profile", False))),
+                    ]
+                )
+            )
+
+
 class AccountOptions(GrapheneObject):
     def __init__(self, *args, **kwargs):
         # Allow for overwrite of prefix
@@ -281,6 +302,19 @@ class AccountOptions(GrapheneObject):
             kwargs["votes"] = sorted(
                 kwargs["votes"], key=lambda x: float(x.split(":")[1])
             )
+            # BTS-PQ-1: PQ-gated fields
+            pq_memo_key = None
+            pq_protected_profile = None
+            if "pq_memo_key" in kwargs and kwargs["pq_memo_key"]:
+                from bitsharesbase.pq.variants import PublicKeyVariant
+                from bitsharesbase.pq.pq_format import pq_format, PQ_FORMAT_CURRENT
+                with pq_format(PQ_FORMAT_CURRENT):
+                    pq_memo_key = Optional(PublicKeyVariant(kwargs["pq_memo_key"]))
+            if "pq_protected_profile" in kwargs and kwargs["pq_protected_profile"]:
+                from bitsharesbase.pq.pq_format import pq_format, PQ_FORMAT_CURRENT
+                with pq_format(PQ_FORMAT_CURRENT):
+                    pq_protected_profile = Optional(ProtectedProfile(kwargs["pq_protected_profile"]))
+
             super().__init__(
                 OrderedDict(
                     [
@@ -293,6 +327,8 @@ class AccountOptions(GrapheneObject):
                         ("num_committee", Uint16(kwargs["num_committee"])),
                         ("votes", Array([VoteId(o) for o in kwargs["votes"]])),
                         ("extensions", Set([])),
+                        ("pq_memo_key", pq_memo_key),
+                        ("pq_protected_profile", pq_protected_profile),
                     ]
                 )
             )
