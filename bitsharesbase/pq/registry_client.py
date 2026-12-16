@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional
 
 from bitsharesbase.objects import ObjectId
 from bitsharesbase.operations import Custom
-from bitsharesbase.pq.variants import PublicKeyVariant
+from bitsharesbase.pq.variants import PublicKeyVariant, KemKeyVariant
 
 __all__ = [
     "RegistryClientError",
@@ -46,12 +46,14 @@ class RegistryClientError(Exception):
 def compute_fingerprint(pq_memo_key) -> str:
     """Short fingerprint derived from a PQ memo key for out-of-band display.
 
-    Accepts either a base58-encoded BTSKEM string or a PublicKeyVariant
-    instance. Returns the first 8 hex chars of SHA-384(key bytes).
+    Accepts either a base58-encoded BTSKEM string, a PublicKeyVariant,
+    or a KemKeyVariant instance. Returns the first 8 hex chars of SHA-384(key bytes).
     """
     import hashlib
 
-    if isinstance(pq_memo_key, PublicKeyVariant):
+    if isinstance(pq_memo_key, KemKeyVariant):
+        key_bytes = pq_memo_key.data
+    elif isinstance(pq_memo_key, PublicKeyVariant):
         key_bytes = pq_memo_key.data
     elif isinstance(pq_memo_key, str) and pq_memo_key.startswith("BTSKEM"):
         # ML-KEM memo keys live in their own namespace; from_public_key_string

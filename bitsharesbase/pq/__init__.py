@@ -59,6 +59,7 @@ from .governance import (
 from .variants import (
     PublicKeyVariant,
     SignatureVariant,
+    KemKeyVariant,
     KEY_TYPE_MLDSA_87,
     KEY_TYPE_MLDSA_65,
     KEY_TYPE_SLH_DSA,
@@ -137,6 +138,7 @@ __all__ = [
     "verify_canary",
     "PublicKeyVariant",
     "SignatureVariant",
+    "KemKeyVariant",
     "KEY_TYPE_MLDSA_87",
     "KEY_TYPE_MLDSA_65",
     "KEY_TYPE_SLH_DSA",

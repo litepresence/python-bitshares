@@ -385,6 +385,87 @@ class PublicKeyVariant:
         return "PublicKeyVariant(type=%d, len=%d)" % (self.type, len(self.data))
 
 
+class KemKeyVariant:
+    """ML-KEM-1024 encapsulation key (BSIP-137 / WP-P1).
+
+    Wire format: bytes([0xFF]) + data (1568 bytes) — exact-size, NO length prefix.
+    Not a valid pq_public_key_type tag; uses separate BTSKEM base58 prefix.
+    """
+
+    KEY_REF_SIZE = 32
+    PREFIX_KEM = "BTSKEM"
+
+    def __init__(self, data: bytes):
+        if not isinstance(data, (bytes, bytearray)):
+            raise ValueError("KEM key data must be bytes")
+        if len(data) != 1568:
+            raise ValueError(
+                "ML-KEM-1024 encapsulation key must be 1568 bytes, got %d" % len(data)
+            )
+        self._data = bytes(data)
+
+    @property
+    def data(self) -> bytes:
+        return self._data
+
+    def __bytes__(self) -> bytes:
+        # Wire format: tag(0xFF) + data
+        return bytes([0xFF]) + self._data
+
+    def to_buffer(self) -> bytes:
+        return bytes(self)
+
+    @classmethod
+    def from_buffer(cls, buffer: Union[bytes, str]) -> "KemKeyVariant":
+        if isinstance(buffer, str):
+            buffer = unhexlify(buffer)
+        if len(buffer) != 1569:
+            raise ValueError(
+                "KemKeyVariant: expected 1569 bytes (tag + 1568 data), got %d"
+                % len(buffer)
+            )
+        if buffer[0] != 0xFF:
+            raise ValueError(
+                "KemKeyVariant: expected tag 0xFF, got 0x%02x" % buffer[0]
+            )
+        return cls(buffer[1:])
+
+    @classmethod
+    def from_hex(cls, hex_str: str) -> "KemKeyVariant":
+        return cls.from_buffer(unhexlify(hex_str))
+
+    def to_hex(self) -> str:
+        return hexlify(self.to_buffer()).decode("ascii")
+
+    def to_kem_string(self) -> str:
+        # Core format: tag(0xFF) + data -> SHA-384 checksum -> base58(BTSKEM + payload)
+        payload = bytes(self)
+        return _base58_check_encode(payload, self.PREFIX_KEM, True)
+
+    @classmethod
+    def from_kem_string(cls, s: str) -> "KemKeyVariant":
+        prefix = cls.PREFIX_KEM
+        if not s.startswith(prefix):
+            raise ValueError("Expecting key to begin with %s, got %r" % (prefix, s))
+        body = s[len(prefix) :]
+        use_sha384 = True
+        payload = _base58_check_decode(body, use_sha384)
+        if len(payload) != 1569 or payload[0] != 0xFF:
+            raise ValueError("KEM key payload must start with tag 0xFF")
+        return cls(payload[1:])
+
+    def is_pq(self) -> bool:
+        return True
+
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, KemKeyVariant):
+            return NotImplemented
+        return self.data == other.data
+
+    def __repr__(self) -> str:
+        return "KemKeyVariant(len=%d)" % len(self.data)
+
+
 class SignatureVariant:
     """Post-quantum capable signature mirroring core's ``pq_signature_type``.
 
