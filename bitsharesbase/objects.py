@@ -214,9 +214,11 @@ class Permission(GrapheneObject):
                         (PublicKey(key, prefix=prefix), Uint16(weight))
                     )
 
-            # Core stores these in flat_map, ordered by raw key bytes (the PQ
-            # map by tag then bytes). Sort here so the encoder is deterministic.
-            classical_keys.sort(key=lambda pair: _binary(pair[0]))
+            # Core's public_key_type::operator< orders key_auths by address
+            # (RIPEMD160(SHA512(key))), not raw key bytes (R2-LC-02). Sort here
+            # so the encoder produces byte-identical authority bytes for
+            # multi-key classical authorities.
+            classical_keys.sort(key=lambda pair: bytes(pair[0].address))
             pq_keys.sort(key=lambda pair: (pair[0].type, pair[0].data))
 
             address_auths = sorted(

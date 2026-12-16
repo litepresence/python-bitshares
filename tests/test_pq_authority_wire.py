@@ -108,6 +108,39 @@ class TestAuthorityWireBytes(unittest.TestCase):
                 key_auths=[(pk, 1)],
             )
 
+    def test_multi_key_authority_sorted_by_address(self):
+        """Multi-key classical authority sorts key_auths by address (RIPEMD160(SHA512(key))),
+        not by raw key bytes, matching core's flat_map ordering after R2-LC-02.
+
+        KEY_A has higher raw bytes than KEY_B but a lower address, so raw-byte
+        sort emits [KEY_B, KEY_A] while address sort emits [KEY_A, KEY_B].
+        """
+        # KEY_A: raw=022cbd... addr=3cd7ef...  (raw > KEY_B, addr < KEY_B)
+        # KEY_B: raw=021c82... addr=9213ae...  (raw < KEY_A, addr > KEY_A)
+        KEY_A = "022cbd97189a6f211e981fd0788e9c9a2a0b94f6eb2ec0a28258149afc019236d6"
+        KEY_B = "021c820447d8d6a4c03da2925c9353c2afb14aa1ce2da9ecfd9800354bfbe3c3d6"
+
+        # Input in raw-byte order (KEY_B, KEY_A); output must be address order (KEY_A, KEY_B).
+        auth = Permission(
+            weight_threshold=1,
+            key_auths=[(KEY_B, 1), (KEY_A, 1)],
+        )
+        wire = bytes(auth)
+
+        # Expected: weight_threshold=1 || account_auths=0 || key_auths=2 entries
+        #   [KEY_A(33B) weight=1] [KEY_B(33B) weight=1] || address_auths=0
+        EXPECTED_HEX = (
+            "01000000"  # weight_threshold = 1 (uint32 LE)
+            + "00"  # account_auths: empty map
+            + "02"  # key_auths: 2 entries
+            + KEY_A  # entry 1 key: 33 bytes (address order: KEY_A first)
+            + "0100"  # entry 1 weight = 1 (uint16 LE)
+            + KEY_B  # entry 2 key: 33 bytes
+            + "0100"  # entry 2 weight = 1 (uint16 LE)
+            + "00"  # address_auths: empty map
+        )
+        self.assertEqual(wire.hex(), EXPECTED_HEX)
+
 
 if __name__ == "__main__":
     unittest.main()
