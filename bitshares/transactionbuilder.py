@@ -10,6 +10,10 @@ from bitsharesbase.objects import Operation
 from bitsharesbase.signedtransactions import Signed_Transaction
 from bitsharesbase.operations import Account_migrate_pq
 from bitsharesbase.pq.variants import PublicKeyVariant, SignatureVariant
+from bitsharesbase.pq.fees import (
+    compute_pq_signature_data_fee,
+    DEFAULT_PQ_SIGNATURE_DATA_FEE,
+)
 from bitsharesbase.pq.authority import (
     potential_signatures_pq,
     required_signatures_pq,
@@ -98,6 +102,29 @@ class TransactionBuilder(GrapheneTransactionBuilder):
             raise RuntimeError("cannot add PQ signature after signing")
         self.pq_signatures.append(signature)
         return self
+
+    def calculate_pq_signature_data_fee(
+        self,
+        fee_per_byte: int = DEFAULT_PQ_SIGNATURE_DATA_FEE,
+        legacy_threshold_bytes: int = 65,
+    ) -> int:
+        """Calculate PQ signature-data fee for all attached PQ signatures.
+
+        Parameters
+        ----------
+        fee_per_byte: Chain parameter ``pq_signature_data_fee``.
+        legacy_threshold_bytes: Free byte allowance per transaction
+            (65 = one legacy compact signature).
+
+        Returns
+        -------
+        int
+            Required PQ signature-data fee in base fee units.
+        """
+        total_sig_bytes = sum(len(sig.sig) for sig in self.pq_signatures)
+        return compute_pq_signature_data_fee(
+            total_sig_bytes, fee_per_byte, legacy_threshold_bytes
+        )
 
     def add_signer(self, account, permission="active"):
         """Register a signer for the transaction.
