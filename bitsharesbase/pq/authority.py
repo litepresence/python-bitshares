@@ -152,17 +152,92 @@ def authority_account_auths(authority) -> list:
 
 
 def authority_class(authority) -> str:
-    """Classify an authority as classical-only, mixed, pq-only or and-hybrid."""
-    if authority is None:
+    """Classify an authority as classical-only, mixed, pq-only or and-hybrid.
+
+    Classification is based on whether classical weight and/or PQ weight
+    reaches the authority threshold, per Spec 4.14:
+
+    - classical-only: Classical weight >= threshold (PQ keys may exist but
+      don't help)
+    - pq-only: PQ weight >= threshold (classical keys may exist but don't help)
+    - and-hybrid: Both classical and PQ weight >= threshold (both alone
+      sufficient), OR both exist but neither alone sufficient (both needed
+      together)
+    - mixed: Both classical and PQ keys exist but neither alone reaches
+      threshold (needs both together)
+
+    Parameters
+    ----------
+    authority : dict or object
+        Authority object with ``weight_threshold``, ``key_auths`` and
+        optional ``pq_key_auths`` fields.
+
+    Returns
+    -------
+    str
+        One of ``AUTHORITY_CLASSICAL_ONLY``, ``AUTHORITY_PQ_ONLY``,
+        ``AUTHORITY_AND_HYBRID`` or ``AUTHORITY_MIXED``.
+    """
+    if not authority:
         return AUTHORITY_CLASSICAL_ONLY
-    if _field(authority, "pq_hybrid") or _field(authority, "hybrid"):
-        return AUTHORITY_AND_HYBRID
-    kinds = {key_kind(key) for key, _weight in _key_auth_entries(authority)}
-    if "pq" not in kinds:
-        return AUTHORITY_CLASSICAL_ONLY
-    if kinds == {"pq"}:
+
+    if isinstance(authority, dict):
+        weight_threshold = authority.get("weight_threshold", 0)
+        key_auths = authority.get("key_auths", [])
+        pq_key_auths = authority.get("pq_key_auths", [])
+    else:
+        weight_threshold = getattr(authority, "weight_threshold", 0)
+        key_auths = getattr(authority, "key_auths", [])
+        pq_key_auths = getattr(authority, "pq_key_auths", [])
+
+    if weight_threshold is None:
+        weight_threshold = 0
+
+    try:
+        threshold = int(weight_threshold)
+    except (TypeError, ValueError):
+        threshold = 0
+
+    classical_weight = 0
+    pq_weight = 0
+    classical_count = 0
+    pq_count = 0
+
+    for entry in key_auths or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            try:
+                classical_weight += int(entry[1])
+                classical_count += 1
+            except (TypeError, ValueError):
+                pass
+
+    for entry in pq_key_auths or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            try:
+                pq_weight += int(entry[1])
+                pq_count += 1
+            except (TypeError, ValueError):
+                pass
+
+    classical_reaches = threshold > 0 and classical_weight >= threshold
+    pq_reaches = threshold > 0 and pq_weight >= threshold
+
+    if classical_count > 0 and pq_count > 0:
+        if classical_reaches and pq_reaches:
+            return AUTHORITY_AND_HYBRID  # Both independently sufficient
+        if pq_reaches:
+            return AUTHORITY_PQ_ONLY  # Only PQ alone sufficient
+        if classical_reaches:
+            return AUTHORITY_CLASSICAL_ONLY  # Only classical alone sufficient
+        return AUTHORITY_AND_HYBRID  # Neither alone sufficient, both needed
+    if pq_reaches:
         return AUTHORITY_PQ_ONLY
-    return AUTHORITY_MIXED
+    if classical_reaches:
+        return AUTHORITY_CLASSICAL_ONLY
+    # Neither reaches threshold
+    if pq_count > 0:
+        return AUTHORITY_PQ_ONLY
+    return AUTHORITY_CLASSICAL_ONLY
 
 
 def authority_weight(authority) -> int:
