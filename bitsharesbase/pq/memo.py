@@ -38,6 +38,7 @@ from typing import Optional
 from ecdsa import SECP256k1, SigningKey, VerifyingKey
 
 from .backend import AbstractPQBackend
+from .pq_format import PQ_FORMAT_CURRENT, get_pq_format
 from .registry import get_backend
 
 PQ_MEMO_VERSION = 0x01
@@ -119,6 +120,14 @@ def encode_memo(
         nonce = os.urandom(AES_GCM_NONCE_LEN)
     if len(nonce) != AES_GCM_NONCE_LEN:
         raise PQMemoError("nonce must be %d bytes" % AES_GCM_NONCE_LEN)
+
+    # Gated field: only emit PQ memos when PQ serialization is active.
+    # Pre-activation, refuse to emit PQ-only payloads to avoid lost memos.
+    if get_pq_format() != PQ_FORMAT_CURRENT:
+        raise PQMemoError(
+            "PQ memos require PQ serialization to be active; "
+            "refusing to emit PQ-only payload in legacy format"
+        )
 
     # Ephemeral sender ML-KEM key pair: encapsulate to recipient, embed sender ek.
     ek, _dk = be.mlkem_keypair()

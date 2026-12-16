@@ -25,6 +25,7 @@ from bitsharesbase.pq.memo import (
     MLKEM_1024_EK_LEN,
     MLKEM_1024_CT_LEN,
 )
+from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 from bitsharesbase.pq.kdf import (
     Argon2idParams,
     derive_wallet_key,
@@ -275,9 +276,10 @@ class TestPQMemoKATs(unittest.TestCase):
         self.ek, self.dk = self.backend.mlkem_keypair()
 
     def test_memo_round_trip(self):
-        payload = encode_memo(
-            self.ek, message=b"AES-256-GCM PQ memo plaintext", backend=self.backend
-        )
+        with pq_format(PQ_FORMAT_CURRENT):
+            payload = encode_memo(
+                self.ek, message=b"AES-256-GCM PQ memo plaintext", backend=self.backend
+            )
         self.assertEqual(payload[0], PQ_MEMO_VERSION)
         # Layout: version(1) + sender_ek(1568) + ct(1568) + classical_pubkey(33) + nonce(12) + (checksum(4)+message+tag(16))
         self.assertEqual(
@@ -295,18 +297,21 @@ class TestPQMemoKATs(unittest.TestCase):
         self.assertEqual(decoded, b"AES-256-GCM PQ memo plaintext")
 
     def test_memo_empty_message(self):
-        payload = encode_memo(self.ek, message=b"", backend=self.backend)
+        with pq_format(PQ_FORMAT_CURRENT):
+            payload = encode_memo(self.ek, message=b"", backend=self.backend)
         decoded = decode_memo_payload(payload, self.dk, self.ek, backend=self.backend)
         self.assertEqual(decoded, b"")
 
     def test_memo_unicode_message(self):
         message = "äöüß€@$²³".encode("utf8")
-        payload = encode_memo(self.ek, message=message, backend=self.backend)
+        with pq_format(PQ_FORMAT_CURRENT):
+            payload = encode_memo(self.ek, message=message, backend=self.backend)
         decoded = decode_memo_payload(payload, self.dk, self.ek, backend=self.backend)
         self.assertEqual(decoded, message)
 
     def test_memo_tamper_detection(self):
-        payload = encode_memo(self.ek, message=b"tamper me", backend=self.backend)
+        with pq_format(PQ_FORMAT_CURRENT):
+            payload = encode_memo(self.ek, message=b"tamper me", backend=self.backend)
         tampered = bytearray(payload)
         tampered[-1] ^= 0xFF
         with self.assertRaises(Exception):
