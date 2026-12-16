@@ -46,13 +46,13 @@ CLASSICAL_ONLY_HEX = (
 
 # PQ-gated authority (current format): weight_threshold=1,
 # pq_key_auths={ML-DSA-87(0x43*2592): 1}
-#   weight_threshold: 01 00 00 00
+#   weight_threshold: 01 00 00 00 00 00 00 00 (uint64 LE)
 #   account_auths:    00 (empty map)
 #   key_auths:        00 (empty map - PQ keys go in pq_key_auths)
 #   address_auths:    00 (empty map)
 #   pq_key_auths:     01 [00][43*2592] 01 00
 PQ_GATED_HEX = (
-    "01000000"  # weight_threshold = 1
+    "0100000000000000"  # weight_threshold = 1 (uint64 LE)
     + "00"  # account_auths: empty map
     + "00"  # key_auths: empty map
     + "00"  # address_auths: empty map

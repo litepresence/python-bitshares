@@ -234,6 +234,8 @@ class Permission(GrapheneObject):
                 ("address_auths", Map([[k, w] for k, w in address_auths])),
             ]
             if get_pq_format() == PQ_FORMAT_CURRENT:
+                # Core current-format authority encodes weight_threshold as uint64
+                fields[0] = ("weight_threshold", Uint64(int(kwargs["weight_threshold"])))
                 fields.append(("pq_key_auths", Map([[k, w] for k, w in pq_keys])))
             elif pq_keys:
                 # Refuse to drop PQ keys silently: they would be lost from the
