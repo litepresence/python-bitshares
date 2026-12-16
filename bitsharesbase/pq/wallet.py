@@ -244,6 +244,32 @@ class WalletV2:
         except Exception as exc:
             raise WalletV2Error("failed to decrypt PQ private key") from exc
 
+    def get_pq_private_key(self, public_key) -> bytes:
+        """Alias for :meth:`get_pq_key` — returns the raw PQ private key
+        (ML-DSA seed or ML-KEM decapsulation key) stored for ``public_key``."""
+        return self.get_pq_key(public_key)
+
+    def import_pq_key(self, pq_wif: str, public_key) -> None:
+        """Import a PQ private key from PQ-WIF format.
+
+        PQ-WIF is ``"PQ-WIF:" + base58(32-byte ML-DSA seed)``. The seed is
+        stored encrypted under the master key, keyed by ``public_key``.
+
+        :param pq_wif: PQ-WIF string ``"PQ-WIF:<base58>"``.
+        :param public_key: Public key to associate with the imported key.
+        """
+        if not pq_wif.startswith("PQ-WIF:"):
+            raise ValueError("PQ-WIF must start with 'PQ-WIF:' prefix")
+        seed_b58 = pq_wif[len("PQ-WIF:"):]
+        from graphenebase.base58 import b58decode
+        seed_hex = b58decode(seed_b58)
+        seed = bytes.fromhex(seed_hex)
+        if len(seed) != 32:
+            raise ValueError(
+                "PQ-WIF seed must be 32 bytes, got %d" % len(seed)
+            )
+        self.add_pq_key(seed, public_key)
+
     # ---- persistence ------------------------------------------------------
 
     def save(self, path: Optional[str] = None) -> None:

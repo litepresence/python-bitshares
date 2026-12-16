@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import hashlib
 from graphenecommon.transactionbuilder import (
     TransactionBuilder as GrapheneTransactionBuilder,
     ProposalBuilder as GrapheneProposalBuilder,
@@ -9,7 +10,7 @@ from bitsharesbase.account import PrivateKey, PublicKey
 from bitsharesbase.objects import Operation
 from bitsharesbase.signedtransactions import Signed_Transaction
 from bitsharesbase.operations import Account_migrate_pq
-from bitsharesbase.pq.variants import PublicKeyVariant, SignatureVariant
+from bitsharesbase.pq.variants import PublicKeyVariant, SignatureVariant, KEY_TYPE_MLDSA_87
 from bitsharesbase.pq.fees import (
     compute_pq_signature_data_fee,
     DEFAULT_PQ_SIGNATURE_DATA_FEE,
@@ -19,11 +20,41 @@ from bitsharesbase.pq.authority import (
     required_signatures_pq,
     verify_account_authority as _verify_account_authority,
 )
+from bitsharesbase.pq.registry import get_backend
 
 from .amount import Amount
 from .asset import Asset
 from .account import Account
 from .instance import BlockchainInstance
+
+
+# ---- PQ digest helpers (BSIP-147) ------------------------------------------
+
+PQ_HYBRID_DOMAIN = b"BTS-PQ-HYBRID/v1"
+
+
+def _pq_key_id(pk_variant: PublicKeyVariant) -> bytes:
+    """key_id = SHA-256(tag || key_data) per Spec F.1 / core pq_key.cpp."""
+    buf = bytes([pk_variant.type]) + bytes(pk_variant.data)
+    return hashlib.sha256(buf).digest()
+
+
+def _pq_key_ref(pk_variant: PublicKeyVariant) -> bytes:
+    """key_ref = SHA-256(key_data) — matches core's key_ref computation."""
+    return hashlib.sha256(bytes(pk_variant.data)).digest()
+
+
+def _pq_leg_digest(
+    chain_id: bytes,
+    tx_digest: bytes,
+    classical_sig: bytes,
+    key_id: bytes,
+) -> bytes:
+    """PQ-leg digest = SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
+    classical_sig || key_id) per BSIP-147."""
+    return hashlib.sha256(
+        PQ_HYBRID_DOMAIN + chain_id + tx_digest + classical_sig + key_id
+    ).digest()
 
 
 @BlockchainInstance.inject
@@ -231,3 +262,75 @@ class TransactionBuilder(GrapheneTransactionBuilder):
         :return: ``True`` if the signatures reach the weight threshold.
         """
         return _verify_account_authority(account, signatures, permission=permission)
+
+    # ---- PQ signing ---------------------------------------------------------
+
+    def sign_transaction_pq(self, wallet=None, chain_id=None):
+        """Sign the transaction with PQ keys for all registered PQ signers.
+
+        Computes the PQ-leg digest per BSIP-147::
+
+            SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
+                    classical_sig || key_id)
+
+        Signs with each required PQ key (ML-DSA-87) and appends
+        ``SignatureVariant`` envelopes to ``self.pq_signatures``.
+
+        :param wallet: WalletV2 instance to look up PQ private keys.
+                       If not provided, PQ signatures already attached via
+                       ``add_pq_signature`` are left as-is.
+        :param chain_id: Chain ID hex string (defaults to blockchain chain
+                         parameters).
+        :return: self
+        :raises WalletV2Locked: if the wallet is locked.
+        :raises KeyError: if no PQ private key is found for a PQ signer.
+        """
+        self.constructTx()
+
+        if chain_id is None:
+            chain_id_hex = self.blockchain.rpc.chain_params["chain_id"]
+            chain_id = bytes.fromhex(chain_id_hex)
+        else:
+            chain_id = bytes.fromhex(chain_id) if isinstance(chain_id, str) else chain_id
+
+        # Transaction digest (32 bytes)
+        tx_digest = self.tx.id()
+
+        # Classical signatures already attached (concatenated)
+        classical_sigs = b"".join(
+            bytes.fromhex(s) if isinstance(s, str) else s
+            for s in self.get("signatures", [])
+        )
+
+        be = get_backend()
+
+        for pq_signer in self.pq_signers:
+            # Look up PQ private key from wallet
+            pq_private_key = None
+            if wallet is not None:
+                try:
+                    pq_private_key = wallet.get_pq_key(pq_signer)
+                except KeyError:
+                    pass
+            if pq_private_key is None:
+                raise KeyError(
+                    "no PQ private key for signer %s" % pq_signer.to_public_key_string()
+                )
+
+            # key_id = SHA-256(tag || key_data)
+            key_id = _pq_key_id(pq_signer)
+
+            # PQ-leg digest
+            pq_digest = _pq_leg_digest(chain_id, tx_digest, classical_sigs, key_id)
+
+            # Sign with ML-DSA-87
+            sig = be.mldsa_sign(pq_private_key, pq_digest)
+
+            # key_ref = SHA-256(key_data)
+            key_ref = _pq_key_ref(pq_signer)
+
+            # Create and attach SignatureVariant envelope
+            sig_variant = SignatureVariant(KEY_TYPE_MLDSA_87, key_ref, sig)
+            self.add_pq_signature(sig_variant)
+
+        return self

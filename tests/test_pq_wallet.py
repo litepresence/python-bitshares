@@ -189,3 +189,49 @@ class TestWalletV2ImportV1(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWalletV2PqKeyPersistence(unittest.TestCase):
+    """PQ keys survive save/load round-trip (R4-W2-04)."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="bitshares-wallet-pq-")
+
+    def _path(self, name):
+        return os.path.join(self.tmpdir, name)
+
+    def test_pq_key_save_load_round_trip(self):
+        """PQ private keys persist through save/load/lock/unlock cycle."""
+        path = self._path("wallet_pq.json")
+        w = WalletV2.create("correct passphrase", path=path)
+
+        # Add a PQ private key (ML-DSA seed)
+        pq_sk = bytes([0xAA] * 32)
+        w.add_pq_key(pq_sk, TEST_PUBKEY)
+        w.save(path)
+        w.lock()
+        self.assertTrue(w.locked)
+
+        # Reload from disk (locked)
+        w2 = WalletV2.load(path)
+        self.assertTrue(w2.locked)
+        self.assertIn(TEST_PUBKEY.to_public_key_string(), w2.get_pq_keys())
+
+        # Unlock and retrieve
+        w2.unlock("correct passphrase")
+        self.assertFalse(w2.locked)
+        self.assertEqual(w2.get_pq_key(TEST_PUBKEY), pq_sk)
+        self.assertEqual(
+            set(w2.get_pq_keys()),
+            {TEST_PUBKEY.to_public_key_string()},
+        )
+
+    def test_pq_keys_cleared_on_lock(self):
+        """PQ keys are undecryptable after lock (master key cleared)."""
+        path = self._path("wallet_pq_lock.json")
+        w = WalletV2.create("correct passphrase", path=path)
+        w.add_pq_key(bytes([0xBB] * 32), TEST_PUBKEY)
+        w.lock()
+        self.assertTrue(w.locked)
+        with self.assertRaises(WalletV2Locked):
+            w.get_pq_key(TEST_PUBKEY)
