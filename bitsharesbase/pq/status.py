@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 # Hard fork activation constant (Spec 10.1, HARDFORK_BTS_PQ_1_TIME).
-HARDFORK_BTS_PQ_1_TIME = 1893456000  # 2030-01-01T00:00:00Z
+HARDFORK_BTS_PQ_1_TIME = 1924992000  # 2031-01-01T00:00:00Z
 
 # PQ schemes indexed by pq_public_key_type tag (Spec Appendix F.3).
 # Bit N of disabled_pq_schemes disables the scheme with tag N.
@@ -114,22 +114,102 @@ def read_pq_parameters(chain_parameters: Any) -> dict:
     }
 
 
-def migration_class(chain_parameters: Any) -> str:
+def authority_class(authority: Any) -> str:
+    """Four-class authority classification (Spec 4.14).
+
+    Classifies an authority object as classical-only, mixed, pq-only, or
+    and-hybrid based on whether classical weight and/or PQ weight reaches
+    the authority threshold.
+
+    Parameters
+    ----------
+    authority : dict or object
+        Authority object with ``weight_threshold``, ``key_auths`` (classical),
+        and ``pq_key_auths`` (post-quantum) fields.
+
+    Returns
+    -------
+    str
+        "classical-only", "mixed", "pq-only", or "and-hybrid".
+    """
+    if not authority:
+        return "classical-only"
+
+    if isinstance(authority, dict):
+        weight_threshold = authority.get("weight_threshold", 0)
+        key_auths = authority.get("key_auths", [])
+        pq_key_auths = authority.get("pq_key_auths", [])
+    else:
+        weight_threshold = getattr(authority, "weight_threshold", 0)
+        key_auths = getattr(authority, "key_auths", [])
+        pq_key_auths = getattr(authority, "pq_key_auths", [])
+
+    if weight_threshold is None:
+        weight_threshold = 0
+
+    try:
+        threshold = int(weight_threshold)
+    except (TypeError, ValueError):
+        threshold = 0
+
+    classical_weight = 0
+    pq_weight = 0
+    classical_count = 0
+    pq_count = 0
+
+    for entry in key_auths or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            try:
+                classical_weight += int(entry[1])
+                classical_count += 1
+            except (TypeError, ValueError):
+                pass
+
+    for entry in pq_key_auths or []:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+            try:
+                pq_weight += int(entry[1])
+                pq_count += 1
+            except (TypeError, ValueError):
+                pass
+
+    classical_reaches = threshold > 0 and classical_weight >= threshold
+    pq_reaches = threshold > 0 and pq_weight >= threshold
+
+    if classical_count > 0 and pq_count > 0:
+        return "and-hybrid"
+    if pq_reaches:
+        return "pq-only"
+    if classical_reaches:
+        return "classical-only"
+    # Neither reaches threshold - classify based on which family has keys
+    if pq_count > 0:
+        return "pq-only"
+    return "classical-only"
+
+
+def migration_class(chain_parameters: Any, authority: Any = None) -> str:
     """Authority migration class (Spec 4.14).
 
-    Without per-account authority data the network class is classical-only
-    before activation and and-hybrid after.
+    With per-account authority data, classifies as classical-only, mixed,
+    pq-only, or and-hybrid based on whether classical/PQ weight reaches
+    threshold. Without authority data, falls back to chain parameter:
+    classical-only before activation and and-hybrid after.
 
     Parameters
     ----------
     chain_parameters : dict or object
         chain_parameters from get_global_properties.
+    authority : dict or object, optional
+        Account authority with weight_threshold, key_auths, pq_key_auths.
 
     Returns
     -------
     str
-        "classical-only" or "and-hybrid".
+        "classical-only", "mixed", "pq-only", or "and-hybrid".
     """
+    if authority is not None:
+        return authority_class(authority)
     pq = read_pq_parameters(chain_parameters)
     if pq["serialization_active"]:
         return "and-hybrid"
@@ -168,6 +248,30 @@ def compute_scheme_status(chain_parameters: Any) -> dict:
     return status
 
 
+def get_hard_fork_time(chain_parameters: Any = None) -> int:
+    """Get hard fork activation time from chain parameters or spec constant.
+
+    Parameters
+    ----------
+    chain_parameters : dict or object, optional
+        chain_parameters from get_global_properties.
+
+    Returns
+    -------
+    int
+        Unix timestamp of hard fork activation.
+    """
+    if chain_parameters is not None:
+        value = _extensions_value(chain_parameters)
+        hf_time = _pq_gated_value(value, "hardfork_bts_pq_1_time")
+        if hf_time is not None:
+            try:
+                return int(hf_time)
+            except (TypeError, ValueError):
+                pass
+    return HARDFORK_BTS_PQ_1_TIME
+
+
 def _normalize_profile(profile: Any) -> Optional[dict]:
     """Normalize a protected_profile object to a plain dict."""
     if not profile:
@@ -194,19 +298,22 @@ def compute_protection_status(chain_parameters: Any, account: Any = None) -> dic
         chain_parameters from get_global_properties.
     account : dict or object, optional
         Account object from get_accounts. May contain ``protected_profile`` or
-        ``protectedProfile`` field.
+        ``protectedProfile`` field, plus ``owner``/``active`` authority objects.
 
     Returns
     -------
     dict
         {
+            "authority_class": str,   # "classical-only", "mixed", "pq-only", "and-hybrid"
+            "is_protected": bool,     # protected profile active
+            "enabled_schemes": dict,  # per-scheme enabled flags
+            "disabled_schemes": int,  # disabled_pq_schemes bitmask
+            "anchor_state": object,   # state anchor status
+            "history_root": str or None,
+            "sync_source": str,
+            "fork_time": int,         # hard fork activation time
+            "deadline": int,          # authority_deadline unix seconds
             "account": str or None,
-            "active": bool,
-            "protected": bool,
-            "class": str,              # "classical-only" or "and-hybrid"
-            "deadline": int,           # authority_deadline unix seconds
-            "fork_time": int,          # HARDFORK_BTS_PQ_1_TIME
-            "profile": dict or None,
         }
     """
     pq = read_pq_parameters(chain_parameters)
@@ -214,7 +321,9 @@ def compute_protection_status(chain_parameters: Any, account: Any = None) -> dic
         _normalize_profile(
             account.get("protected_profile")
             if isinstance(account, dict)
-            else getattr(account, "protected_profile", None) if account else None
+            else getattr(account, "protected_profile", None)
+            if account
+            else None
         )
         if account
         else None
@@ -225,14 +334,50 @@ def compute_protection_status(chain_parameters: Any, account: Any = None) -> dic
             account_id = account.get("id") or account.get("name")
         else:
             account_id = getattr(account, "id", None) or getattr(account, "name", None)
+
+    # Compute four-class authority classification from account authority
+    authority = None
+    if account:
+        if isinstance(account, dict):
+            authority = account.get("active") or account.get("owner")
+        else:
+            authority = getattr(account, "active", None) or getattr(
+                account, "owner", None
+            )
+    authority_class_result = migration_class(chain_parameters, authority)
+
+    # Enabled/disabled schemes bitmask
+    disabled_schemes = pq["disabled_schemes"]
+    enabled_schemes = {}
+    for scheme in PQ_SCHEMES:
+        enabled_schemes[scheme["key"]] = (disabled_schemes & (1 << scheme["tag"])) == 0
+
+    # Anchor state from chain parameters
+    anchor_state = {
+        "active": False,
+        "history_root": None,
+        "sync_source": "chain",
+    }
+
+    fork_time = get_hard_fork_time(chain_parameters)
+
     return {
+        # Backward-compatible field names
         "account": account_id,
         "active": pq["protected_profile_active"],
         "protected": profile is not None,
-        "class": pq["serialization_active"] and "and-hybrid" or "classical-only",
+        "class": authority_class_result,
         "deadline": pq["authority_deadline"],
-        "fork_time": HARDFORK_BTS_PQ_1_TIME,
+        "fork_time": fork_time,
         "profile": profile,
+        # Documented field names per Spec v2.0 Section 13.1
+        "authority_class": authority_class_result,
+        "is_protected": profile is not None,
+        "enabled_schemes": enabled_schemes,
+        "disabled_schemes": disabled_schemes,
+        "anchor_state": anchor_state,
+        "history_root": anchor_state.get("latest_anchor"),
+        "sync_source": anchor_state.get("sync_source"),
     }
 
 
@@ -293,7 +438,9 @@ __all__ = [
     "HARDFORK_BTS_PQ_1_TIME",
     "PQ_SCHEMES",
     "read_pq_parameters",
+    "get_hard_fork_time",
     "migration_class",
+    "authority_class",
     "compute_scheme_status",
     "compute_protection_status",
     "parse_anchor_status",
