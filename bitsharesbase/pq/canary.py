@@ -35,9 +35,8 @@ CANARY_SIGNATURE_HEX = "75dd91b7e86828f804519c8651fb2fe722c31ce961836a29e6593074
 def _bts58_decode_pubkey(b58_str: str) -> bytes:
     """Decode a BTS-prefixed base58 public key to raw 33-byte compressed key.
 
-    BTS base58 format: [4-byte ripemd160 checksum][33-byte compressed key]
-    The checksum is validated by the base58 library; we strip it and return
-    just the 33-byte compressed public key.
+    BTS base58 format (legacy): [4-byte RIPEMD160 checksum][33-byte key] - checksum FIRST.
+    The canary was generated with this legacy format.
     """
     import base58
 
@@ -47,8 +46,15 @@ def _bts58_decode_pubkey(b58_str: str) -> bytes:
     raw = base58.b58decode(b58_str[len(prefix):])
     if len(raw) < 37:
         raise ValueError("Public key too short for checksum + 33-byte key")
-    # raw = [33-byte key][4-byte checksum]
-    return raw[:33]
+    # raw = [4-byte ripemd160 checksum][33-byte key] - checksum FIRST
+    checksum = raw[:4]
+    key = raw[4:]
+    # Verify RIPEMD160 checksum
+    import hashlib
+    expected_check = hashlib.new("ripemd160", key).digest()[:4]
+    if checksum != expected_check:
+        raise ValueError("Public key checksum did not match")
+    return key
 
 
 def verify_canary() -> bool:

@@ -50,17 +50,32 @@ def _kem_keypair():
     )
 
 
-def _full_payload(recipient_ek, message=b"hello PQ memo"):
+def _full_payload(recipient_ek, message=b"hello PQ memo", hybrid=False):
     """Build a full canonical PQ memo payload (version || sender ek || ct ||
-    nonce || ct||tag) using an ephemeral sender key."""
-    sender_ek, _ = backend.mlkem_keypair()
+    sender_classical_pk || nonce || ct||tag) using an ephemeral sender key.
+    If hybrid=True, include a valid classical secp256k1 ephemeral key.
+    """
+    sender_ek, sender_dk = backend.mlkem_keypair()
+    sender_classical_pk = b"\x00" * 33
+    if hybrid:
+        sender_classical_sk = os.urandom(32)
+        from ecdsa import SigningKey
+        sender_classical_sk_obj = SigningKey.from_string(sender_classical_sk, curve=ecdsa.SECP256k1)
+        sender_classical_pk = sender_classical_sk_obj.get_verifying_key().to_string("compressed")
     shared_secret, ciphertext = backend.mlkem_encapsulate(recipient_ek)
     import hashlib
 
-    context = hashlib.sha384(
-        b"BTS-PQ-memo-v1-pq" + sender_ek + recipient_ek + ciphertext
-    ).digest()
-    key = backend.hkdf_sha384(ikm=shared_secret, salt=b"", info=context, length=32)
+    if hybrid:
+        context = hashlib.sha384(
+            b"BTS-PQ-memo-v1-hybrid" + sender_ek + recipient_ek + ciphertext
+        ).digest()
+        combined = b"\x00" * 32 + b"\x00" * 32  # placeholder for ss_classical + ss_pq
+        key = backend.hkdf_sha384(ikm=combined, salt=b"", info=context, length=32)
+    else:
+        context = hashlib.sha384(
+            b"BTS-PQ-memo-v1-pq" + sender_ek + recipient_ek + ciphertext
+        ).digest()
+        key = backend.hkdf_sha384(ikm=shared_secret, salt=b"", info=context, length=32)
     nonce = os.urandom(AES_GCM_NONCE_LEN)
     plaintext = hashlib.sha256(message).digest()[:4] + message
     ct_and_tag = backend.aes_gcm_encrypt(key, nonce, plaintext)
@@ -68,6 +83,7 @@ def _full_payload(recipient_ek, message=b"hello PQ memo"):
         bytes([PQ_MEMO_VERSION])
         + sender_ek
         + ciphertext
+        + sender_classical_pk
         + nonce
         + ct_and_tag[0]
         + ct_and_tag[1]
@@ -122,8 +138,16 @@ class TestCLIPQMemo(unittest.TestCase):
         payload = _full_payload(ek)
         ns2 = argparse.Namespace(payload=payload.hex(), to_dk=dk.hex(), to_ek=ek.hex())
         buf2 = StringIO()
-        with contextlib.redirect_stdout(buf2):
-            rc2 = cmd_pq_memo_decode(ns2)
+        # Mock stdin for the decapsulation key
+        import sys
+        from io import StringIO
+        stdin_backup = sys.stdin
+        sys.stdin = StringIO(dk.hex())
+        try:
+            with contextlib.redirect_stdout(buf2):
+                rc2 = cmd_pq_memo_decode(ns2)
+        finally:
+            sys.stdin = stdin_backup
         self.assertEqual(rc2, 0)
         self.assertEqual(buf2.getvalue().strip(), "hello PQ memo")
 
