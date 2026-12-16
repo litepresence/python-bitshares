@@ -214,11 +214,11 @@ class Permission(GrapheneObject):
                         (PublicKey(key, prefix=prefix), Uint16(weight))
                     )
 
-            # Core's public_key_type::operator< orders key_auths by address
-            # (RIPEMD160(SHA512(key))), not raw key bytes (R2-LC-02). Sort here
-            # so the encoder produces byte-identical authority bytes for
-            # multi-key classical authorities.
-            classical_keys.sort(key=lambda pair: bytes(pair[0].address))
+            # Core's public_key_type::operator< (types.hpp:181) compares raw
+            # 33-byte public_key_data bytes, NOT address hash. Sort here so
+            # the encoder produces byte-identical authority bytes for
+            # multi-key classical authorities (matches C++ wire format).
+            classical_keys.sort(key=lambda pair: bytes(pair[0]))
             pq_keys.sort(key=lambda pair: (pair[0].type, pair[0].data))
 
             address_auths = sorted(
