@@ -406,6 +406,8 @@ class SignatureVariant:
         SIG_TYPE_HYBRID: 4692,         # Hybrid [65-byte classical][4627-byte PQ]
         # SLH-DSA (tag 2) validated via parameter-set byte
     }
+    
+    SIG_TYPE_ABSENT = 0xFF  # Absent signature (tag 0xFF): empty sig
 
     def __init__(self, type_id: int, key_ref: bytes, sig: bytes):
         if not isinstance(type_id, int):
@@ -461,6 +463,11 @@ class SignatureVariant:
         key_ref = buffer[pos : pos + cls.KEY_REF_SIZE]
         pos += cls.KEY_REF_SIZE
         sig = buffer[pos:]
+        # Absent signature (tag 0xFF): empty sig bytes allowed
+        if type_id == cls.SIG_TYPE_ABSENT:
+            if len(sig) != 0:
+                raise ValueError("SignatureVariant: absent signature must have empty sig")
+            return cls(type_id, key_ref, sig)
         if len(sig) == 0:
             raise ValueError("SignatureVariant: missing signature bytes")
         # Validate exact signature size per tag
