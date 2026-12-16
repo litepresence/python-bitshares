@@ -622,8 +622,8 @@ class BitShares(AbstractGrapheneChain):
                 pq_key = PublicKeyVariant.from_kem_string(key)
             else:
                 pq_key = PublicKeyVariant.from_public_key_string(key)
-            self.wallet.addPrivateKey(str(pq_key))
-
+            # PQ keys are not classical private keys — do not add to the
+            # classical key store. Store only as the account's PQ memo key.
             if account is None:
                 if "default_account" in self.config:
                     account = self.config["default_account"]
