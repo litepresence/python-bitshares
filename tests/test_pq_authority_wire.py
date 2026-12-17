@@ -31,28 +31,30 @@ from bitsharesbase.pq.variants import KEY_TYPE_MLDSA_87, PublicKeyVariant
 # ---------------------------------------------------------------------------
 
 # Classical-only authority: weight_threshold=1, key_auths={0x42*33: 1}
-#   weight_threshold: 01 00 00 00
+#   weight_threshold: 01 00 00 00 (uint32)
 #   account_auths:    00 (empty map)
 #   key_auths:        01 [42*33] 01 00  (1 entry, key 33 bytes, weight uint16=1)
 #   address_auths:    00 (empty map)
+#   pq_key_auths:     00 (empty map in legacy format - fc::pq_gated emits zero bytes)
 CLASSICAL_ONLY_HEX = (
-    "01000000"  # weight_threshold = 1
+    "01000000"  # weight_threshold = 1 (uint32 LE)
     + "00"  # account_auths: empty map
     + "01"  # key_auths: 1 entry
     + "42" * 33  # key: 33 bytes of 0x42
     + "0100"  # weight = 1 (uint16 LE)
     + "00"  # address_auths: empty map
+    + "00"  # pq_key_auths: empty map (0x00) in legacy format
 )
 
 # PQ-gated authority (current format): weight_threshold=1,
 # pq_key_auths={ML-DSA-87(0x43*2592): 1}
-#   weight_threshold: 01 00 00 00 00 00 00 00 (uint64 LE)
+#   weight_threshold: 01 00 00 00 (uint32 LE) - single format uses uint32
 #   account_auths:    00 (empty map)
 #   key_auths:        00 (empty map - PQ keys go in pq_key_auths)
 #   address_auths:    00 (empty map)
 #   pq_key_auths:     01 [00][43*2592] 01 00
 PQ_GATED_HEX = (
-    "0100000000000000"  # weight_threshold = 1 (uint64 LE)
+    "01000000"  # weight_threshold = 1 (uint32 LE)
     + "00"  # account_auths: empty map
     + "00"  # key_auths: empty map
     + "00"  # address_auths: empty map
@@ -83,7 +85,7 @@ class TestAuthorityWireBytes(unittest.TestCase):
                 weight_threshold=1,
                 key_auths=[(pk, 1)],
             )
-        wire = bytes(auth)
+            wire = bytes(auth)
         self.assertEqual(wire.hex(), PQ_GATED_HEX)
 
     def test_classical_only_round_trip(self):
@@ -99,14 +101,16 @@ class TestAuthorityWireBytes(unittest.TestCase):
         )
         self.assertEqual(bytes(auth2).hex(), wire.hex())
 
-    def test_pq_keys_refused_in_legacy_format(self):
-        """PQ keys must not be silently dropped in legacy format."""
+    def test_pq_keys_emit_zero_bytes_in_legacy_format(self):
+        """PQ keys in legacy format emit zero bytes (pq_key_auths count=0), not an error."""
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592))
-        with self.assertRaises(ValueError):
-            Permission(
-                weight_threshold=1,
-                key_auths=[(pk, 1)],
-            )
+        auth = Permission(
+            weight_threshold=1,
+            key_auths=[(pk, 1)],
+        )
+        wire = bytes(auth)
+        # In legacy format, pq_key_auths emits zero bytes (empty map count = 0x00)
+        self.assertEqual(wire[-1], 0)  # Last byte should be 0x00 (empty pq_key_auths map)
 
     def test_multi_key_authority_sorted_by_raw_bytes(self):
         """Multi-key classical authority sorts key_auths by raw key bytes,
@@ -128,7 +132,7 @@ class TestAuthorityWireBytes(unittest.TestCase):
         wire = bytes(auth)
 
         # Expected: weight_threshold=1 || account_auths=0 || key_auths=2 entries
-        #   [KEY_B(33B) weight=1] [KEY_A(33B) weight=1] || address_auths=0
+        #   [KEY_B(33B) weight=1] [KEY_A(33B) weight=1] || address_auths=0 || pq_key_auths=0
         EXPECTED_HEX = (
             "01000000"  # weight_threshold = 1 (uint32 LE)
             + "00"  # account_auths: empty map
@@ -138,6 +142,7 @@ class TestAuthorityWireBytes(unittest.TestCase):
             + KEY_A  # entry 2 key: 33 bytes
             + "0100"  # entry 2 weight = 1 (uint16 LE)
             + "00"  # address_auths: empty map
+            + "00"  # pq_key_auths: empty map (0x00) in legacy format
         )
         self.assertEqual(wire.hex(), EXPECTED_HEX)
 

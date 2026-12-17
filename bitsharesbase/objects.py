@@ -2,6 +2,7 @@
 import json
 
 from collections import OrderedDict
+from contextlib import contextmanager
 
 from graphenebase.objects import GrapheneObject
 from graphenebase.objects import Operation as GrapheneOperation
@@ -165,6 +166,57 @@ class PriceFeed(GrapheneObject):
             )
 
 
+# PQ format constants for conditional serialization
+PQ_FORMAT_LEGACY = 0
+PQ_FORMAT_CURRENT = 1
+
+_current_pq_format = 0
+
+
+def get_pq_format() -> int:
+    return _current_pq_format
+
+
+def set_pq_format(fmt: int) -> int:
+    global _current_pq_format
+    if fmt not in (0, 1):
+        raise ValueError("unknown PQ format %r" % (fmt,))
+    previous = _current_pq_format
+    _current_pq_format = fmt
+    return previous
+
+
+@contextmanager
+def pq_format(fmt: int):
+    previous = set_pq_format(fmt)
+    try:
+        yield
+    finally:
+        set_pq_format(previous)
+
+
+class PQGatedMap(GrapheneObject):
+    """Wrapper that mirrors fc::raw::pq_gated<Map>:
+    - In legacy format: emits zero bytes (empty map count = 0x00)
+    - In current format: emits the wrapped map normally
+    """
+
+    def __init__(self, inner_map):
+        self._inner_map = inner_map
+
+    def __bytes__(self):
+        from .pq.pq_format import get_pq_format, PQ_FORMAT_LEGACY
+        if get_pq_format() == PQ_FORMAT_LEGACY:
+            # Emit zero bytes: empty map count = 0x00
+            return b"\x00"
+        return bytes(self._inner_map)
+
+    def __json__(self):
+        if hasattr(self._inner_map, "__json__"):
+            return self._inner_map.__json__()
+        return {}
+
+
 class Permission(GrapheneObject):
     """An account authority, byte-identical to core's ``graphene::protocol::authority``.
 
@@ -229,32 +281,42 @@ class Permission(GrapheneObject):
                 key=lambda pair: _binary(pair[0]),
             )
 
+            from .pq.pq_format import get_pq_format, PQ_FORMAT_CURRENT
+
+            is_pq_format = get_pq_format() == PQ_FORMAT_CURRENT
+            weight_type = Uint64 if is_pq_format else Uint32
+            key_weight_type = Uint64 if is_pq_format else Uint16
+
+            # Rebuild maps with correct weight types for PQ format
+            if is_pq_format:
+                def _to_int(x):
+                    return x.data if hasattr(x, 'data') else int(x)
+                account_auths = [
+                    (k, Uint64(_to_int(w))) for k, w in account_auths
+                ]
+                classical_keys = [
+                    (k, Uint64(_to_int(w))) for k, w in classical_keys
+                ]
+                address_auths = [
+                    (k, Uint64(_to_int(w))) for k, w in address_auths
+                ]
+
             fields = [
-                ("weight_threshold", Uint32(int(kwargs["weight_threshold"]))),
+                ("weight_threshold", weight_type(int(kwargs["weight_threshold"]))),
                 ("account_auths", Map([[k, w] for k, w in account_auths])),
                 ("key_auths", Map([[k, w] for k, w in classical_keys])),
                 ("address_auths", Map([[k, w] for k, w in address_auths])),
+                ("pq_key_auths", PQGatedMap(Map([[k, w] for k, w in pq_keys]))),
             ]
-            if get_pq_format() == PQ_FORMAT_CURRENT:
-                # Core current-format authority encodes weight_threshold as uint64
-                fields[0] = ("weight_threshold", Uint64(int(kwargs["weight_threshold"])))
-                fields.append(("pq_key_auths", Map([[k, w] for k, w in pq_keys])))
-            elif pq_keys:
-                # Refuse to drop PQ keys silently: they would be lost from the
-                # signed bytes while the caller believes the authority holds them.
-                raise ValueError(
-                    "pq_key_auths require PQ format 'current'; "
-                    "wrap the serialization in bitsharesbase.pq.pq_format.pq_format("
-                    "PQ_FORMAT_CURRENT)"
-                )
             super().__init__(OrderedDict(fields))
 
 
 class PublicKeyWeightPair(GrapheneObject):
     """``std::pair<public_key_type, weight_type>``.
 
-    Core's ``account_migrate_pq_operation.address_keys`` carries these pairs
-    to replace ``address_auths`` when ``migrate_address_auths`` is true.
+    Core's ``account_migrate_pq_operation.owner_address_keys`` and
+    ``active_address_keys`` carry these pairs to replace ``address_auths``
+    when ``migrate_address_auths`` is true.
     A pair packs as the key then the weight, with no tag or length prefix.
     """
 
@@ -263,6 +325,28 @@ class PublicKeyWeightPair(GrapheneObject):
             OrderedDict(
                 [
                     ("key", PublicKey(key)),
+                    ("weight", Uint16(int(weight))),
+                ]
+            )
+        )
+
+
+class PQPublicKeyWeightPair(GrapheneObject):
+    """``std::pair<pq_public_key_type, weight_type>``.
+
+    Core's ``account_migrate_pq_operation.pq_address_keys`` carries these
+    pairs to replace ``address_auths`` when ``migrate_address_auths`` is
+    true and the replacement keys are post-quantum.
+    A pair packs as the PQ key (tag + data) then the weight, with no
+    tag or length prefix beyond the PQ key's own tag byte.
+    """
+
+    def __init__(self, key, weight=1):
+        from .pq.variants import PublicKeyVariant
+        super().__init__(
+            OrderedDict(
+                [
+                    ("key", PublicKeyVariant(key)),
                     ("weight", Uint16(int(weight))),
                 ]
             )

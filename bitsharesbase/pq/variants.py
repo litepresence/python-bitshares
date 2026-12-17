@@ -217,6 +217,11 @@ class PublicKeyVariant:
         # Matches core's pq_key.hpp pack: uint8(tag) || data(N bytes).
         return bytes([self._type]) + self._raw
 
+    def key_id(self) -> bytes:
+        # Spec Appendix F.1: key_id = SHA-256(tag || data).
+        # Matches C++ pq_public_key_type::key_id() exactly.
+        return hashlib.sha256(bytes([self._type]) + self._raw).digest()
+
     def to_buffer(self) -> bytes:
         return bytes(self)
 
@@ -464,6 +469,12 @@ class KemKeyVariant:
 
     def __repr__(self) -> str:
         return "KemKeyVariant(len=%d)" % len(self.data)
+
+
+def pq_key_id(key_type: int, key_data: bytes) -> bytes:
+    # Spec Appendix F.1: key_id = SHA-256(tag || data).
+    # Matches C++ pq_public_key_type::key_id() exactly.
+    return hashlib.sha256(bytes([key_type]) + key_data).digest()
 
 
 class SignatureVariant:

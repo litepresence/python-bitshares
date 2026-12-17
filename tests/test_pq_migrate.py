@@ -17,6 +17,7 @@ from bitsharesbase.pq.variants import (
     KEY_TYPE_MLDSA_87,
     PublicKeyVariant,
 )
+from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 from graphenebase.types import varint
 
 
@@ -91,6 +92,9 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
         "extensions": [],
     }
 
+    def _in_current_format(self):
+        return pq_format(PQ_FORMAT_CURRENT)
+
     def test_serialization_is_deterministic(self):
         b1 = bytes(Account_migrate_pq(dict(self.raw)))
         b2 = bytes(Account_migrate_pq(dict(self.raw)))
@@ -107,52 +111,56 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
             self.assertEqual(back["active"].data["weight_threshold"].data, 1)
 
     def test_variant_keys_serialize(self):
-        op = Account_migrate_pq(dict(self.raw))
-        wire = bytes(op)
+        with self._in_current_format():
+            op = Account_migrate_pq(dict(self.raw))
+            wire = bytes(op)
 
-        def entry(tag, size, fill, weight):
-            # Exact-size PQ key: tag (1) + key bytes + uint16 weight. No length prefix.
-            return bytes([tag]) + bytes([fill]) * size + weight.to_bytes(2, "little")
+            def entry(tag, size, fill, weight):
+                # Exact-size PQ key: tag (1) + key bytes + uint16 weight. No length prefix.
+                return bytes([tag]) + bytes([fill]) * size + weight.to_bytes(2, "little")
 
-        # owner: ML-DSA-87 (tag 0, 2592 B) weight 1, then ML-DSA-65 (tag 1, 1952 B) weight 2.
-        self.assertIn(entry(KEY_TYPE_MLDSA_87, 2592, 0x01, 1), wire)
-        self.assertIn(entry(KEY_TYPE_MLDSA_65, 1952, 0x02, 2), wire)
-        # active: ML-DSA-87 (tag 0) weight 1.
-        self.assertIn(entry(KEY_TYPE_MLDSA_87, 2592, 0x03, 1), wire)
-        # A length prefix would show the varint 0xa0 0x14 after the tag.
-        self.assertNotIn(bytes.fromhex("00a014"), wire)
+            # owner: ML-DSA-87 (tag 0, 2592 B) weight 1, then ML-DSA-65 (tag 1, 1952 B) weight 2.
+            self.assertIn(entry(KEY_TYPE_MLDSA_87, 2592, 0x01, 1), wire)
+            self.assertIn(entry(KEY_TYPE_MLDSA_65, 1952, 0x02, 2), wire)
+            # active: ML-DSA-87 (tag 0) weight 1.
+            self.assertIn(entry(KEY_TYPE_MLDSA_87, 2592, 0x03, 1), wire)
+            # A length prefix would show the varint 0xa0 0x14 after the tag.
+            self.assertNotIn(bytes.fromhex("00a014"), wire)
 
     def test_public_key_variant_entries_accepted(self):
-        op = Account_migrate_pq(
-            {
-                **self.raw,
-                "owner": {
-                    "weight_threshold": 1,
-                    "account_auths": [],
-                    "key_auths": [
-                        [
-                            PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592)),
-                            1,
+        with self._in_current_format():
+            op = Account_migrate_pq(
+                {
+                    **self.raw,
+                    "owner": {
+                        "weight_threshold": 1,
+                        "account_auths": [],
+                        "key_auths": [
+                            [
+                                PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592)),
+                                1,
+                            ],
                         ],
-                    ],
-                },
-            }
-        )
-        b1 = bytes(op)
-        b2 = bytes(Account_migrate_pq(dict(self.raw)))
-        # Different keys => different bytes (sanity that variant data is in wire)
-        self.assertNotEqual(b1, b2)
+                    },
+                }
+            )
+            b1 = bytes(op)
+            b2 = bytes(Account_migrate_pq(dict(self.raw)))
+            # Different keys => different bytes (sanity that variant data is in wire)
+            self.assertNotEqual(b1, b2)
 
     def test_migrate_address_auths_defaults_false(self):
-        op = Account_migrate_pq(dict(self.raw))
-        self.assertEqual(op["migrate_address_auths"].data, False)
+        with self._in_current_format():
+            op = Account_migrate_pq(dict(self.raw))
+            self.assertEqual(op["migrate_address_auths"].data, False)
 
     def test_new_memo_key_is_optional(self):
-        raw_no_memo = dict(self.raw)
-        del raw_no_memo["new_memo_key"]
-        op = Account_migrate_pq(raw_no_memo)
-        # new_memo_key should be present but null (optional not set)
-        self.assertIsNone(op["new_memo_key"].data)
+        with self._in_current_format():
+            raw_no_memo = dict(self.raw)
+            del raw_no_memo["new_memo_key"]
+            op = Account_migrate_pq(raw_no_memo)
+            # new_memo_key should be present but null (optional not set)
+            self.assertIsNone(op["new_memo_key"].data)
 
 
 if __name__ == "__main__":

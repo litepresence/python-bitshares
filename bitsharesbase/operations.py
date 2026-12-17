@@ -43,6 +43,7 @@ from .objects import (
     Operation,
     Permission,
     PublicKeyWeightPair,
+    PQPublicKeyWeightPair,
     Sha384,
     Price,
     PriceFeed,
@@ -1258,6 +1259,8 @@ class Account_migrate_pq_operation(GrapheneObject):
     variants). new_memo_key is an optional PublicKeyVariant.
     migrate_address_auths is a bool that, when true, migrates address
     authorities to key_auths derived from the replacement keys.
+    owner_address_keys / active_address_keys / pq_address_keys are the
+    replacement key lists for each authority.
     """
 
     def __init__(self, *args, **kwargs):
@@ -1307,7 +1310,7 @@ class Account_migrate_pq_operation(GrapheneObject):
                                 Bool(kwargs.get("migrate_address_auths", False)),
                             ),
                             (
-                                "address_keys",
+                                "owner_address_keys",
                                 Array(
                                     [
                                         (
@@ -1315,7 +1318,33 @@ class Account_migrate_pq_operation(GrapheneObject):
                                             if isinstance(entry, (tuple, list))
                                             else PublicKeyWeightPair(entry, 1)
                                         )
-                                        for entry in kwargs.get("address_keys", [])
+                                        for entry in kwargs.get("owner_address_keys", [])
+                                    ]
+                                ),
+                            ),
+                            (
+                                "active_address_keys",
+                                Array(
+                                    [
+                                        (
+                                            PublicKeyWeightPair(entry[0], entry[1])
+                                            if isinstance(entry, (tuple, list))
+                                            else PublicKeyWeightPair(entry, 1)
+                                        )
+                                        for entry in kwargs.get("active_address_keys", [])
+                                    ]
+                                ),
+                            ),
+                            (
+                                "pq_address_keys",
+                                Array(
+                                    [
+                                        (
+                                            PQPublicKeyWeightPair(entry[0], entry[1])
+                                            if isinstance(entry, (tuple, list))
+                                            else PQPublicKeyWeightPair(entry, 1)
+                                        )
+                                        for entry in kwargs.get("pq_address_keys", [])
                                     ]
                                 ),
                             ),
@@ -1660,26 +1689,42 @@ class Limit_order_update_operation(GrapheneObject):
 
 # Recovery commitment (tag 80)
 class Recovery_commitment_operation(GrapheneObject):
-    """recovery_commitment_operation (BSIP-144 / WP-C2).
+    """recovery_commitment_operation (BSIP-150 / WP-C2).
 
     Allows an account to set a recovery commitment for protected profile.
+    Uses PQ recovery key and dual-family commitment hash.
     """
     def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+        from .pq.variants import PublicKeyVariant
+
         if isArgsThisClass(self, args):
             self.data = args[0].data
         else:
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("recovery_key", PublicKey(kwargs["recovery_key"])),
-                        ("extensions", Set([])),
-                    ]
+
+            with pq_format(PQ_FORMAT_CURRENT):
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("fee", Asset(kwargs["fee"])),
+                            ("account", ObjectId(kwargs["account"], "account")),
+                            ("commitment", Sha256(kwargs["commitment"])),
+                            (
+                                "recovery_key",
+                                (
+                                    Optional(PublicKeyVariant(kwargs["recovery_key"]))
+                                    if kwargs.get("recovery_key")
+                                    else Optional(None)
+                                ),
+                            ),
+                            ("guardian_approvals", Array([ObjectId(x, "account") for x in kwargs.get("guardian_approvals", [])])),
+                            ("expiration", PointInTime(kwargs["expiration"])),
+                            ("extensions", Set([])),
+                        ]
+                    )
                 )
-            )
 
 
 # Backward-compatibility aliases
