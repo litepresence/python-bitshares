@@ -1256,16 +1256,16 @@ class Account_migrate_pq_operation(GrapheneObject):
     mixed classical/PQ authorities are valid during the transition.
 
     owner / active are optional authority objects (may contain PQ key
-    variants). new_memo_key is an optional PublicKeyVariant.
-    migrate_address_auths is a bool that, when true, migrates address
-    authorities to key_auths derived from the replacement keys.
-    owner_address_keys / active_address_keys / pq_address_keys are the
-    replacement key lists for each authority.
+    variants). new_memo_key is an optional KemKeyVariant (BTSKEM prefix,
+    tag 0x00 on wire). migrate_address_auths is a bool that, when true,
+    migrates address authorities to key_auths derived from the replacement
+    keys. address_keys is the single replacement key list for all
+    authorities, matching core's account_migrate_pq_operation.
     """
 
     def __init__(self, *args, **kwargs):
         from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
-        from .pq.variants import PublicKeyVariant
+        from .pq.variants import KemKeyVariant
 
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -1300,7 +1300,7 @@ class Account_migrate_pq_operation(GrapheneObject):
                             (
                                 "new_memo_key",
                                 (
-                                    Optional(PublicKeyVariant(kwargs["new_memo_key"]))
+                                    Optional(KemKeyVariant(kwargs["new_memo_key"]))
                                     if kwargs.get("new_memo_key")
                                     else Optional(None)
                                 ),
@@ -1310,7 +1310,7 @@ class Account_migrate_pq_operation(GrapheneObject):
                                 Bool(kwargs.get("migrate_address_auths", False)),
                             ),
                             (
-                                "owner_address_keys",
+                                "address_keys",
                                 Array(
                                     [
                                         (
@@ -1318,33 +1318,7 @@ class Account_migrate_pq_operation(GrapheneObject):
                                             if isinstance(entry, (tuple, list))
                                             else PublicKeyWeightPair(entry, 1)
                                         )
-                                        for entry in kwargs.get("owner_address_keys", [])
-                                    ]
-                                ),
-                            ),
-                            (
-                                "active_address_keys",
-                                Array(
-                                    [
-                                        (
-                                            PublicKeyWeightPair(entry[0], entry[1])
-                                            if isinstance(entry, (tuple, list))
-                                            else PublicKeyWeightPair(entry, 1)
-                                        )
-                                        for entry in kwargs.get("active_address_keys", [])
-                                    ]
-                                ),
-                            ),
-                            (
-                                "pq_address_keys",
-                                Array(
-                                    [
-                                        (
-                                            PQPublicKeyWeightPair(entry[0], entry[1])
-                                            if isinstance(entry, (tuple, list))
-                                            else PQPublicKeyWeightPair(entry, 1)
-                                        )
-                                        for entry in kwargs.get("pq_address_keys", [])
+                                        for entry in kwargs.get("address_keys", [])
                                     ]
                                 ),
                             ),
@@ -1359,10 +1333,15 @@ class Unblind_to_pq_account_operation(GrapheneObject):
     Converts a blinded balance to a regular account balance during the PQ
     migration exit window. Allows users to move quantum-vulnerable blinded
     funds to post-quantum authorities before the legacy sunset.
+
+    Matches core's unblind_to_pq_account_operation: fee, amount, inputs,
+    to, pq_memo_key (optional KemKeyVariant), blinding_factor. No
+    extensions field.
     """
 
     def __init__(self, *args, **kwargs):
-        from .pq.variants import PublicKeyVariant
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+        from .pq.variants import KemKeyVariant
 
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -1382,7 +1361,7 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                 return Array(pairs)
 
             if "pq_memo_key" in kwargs and kwargs["pq_memo_key"]:
-                pq_memo_key = Optional(PublicKeyVariant(kwargs["pq_memo_key"]))
+                pq_memo_key = Optional(KemKeyVariant(kwargs["pq_memo_key"]))
             else:
                 pq_memo_key = Optional(None)
 
@@ -1401,7 +1380,6 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                             "blinding_factor",
                             Bytes(kwargs["blinding_factor"]),
                         ),
-                        ("extensions", Set([])),
                     ]
                 )
             )
@@ -1714,7 +1692,7 @@ class Recovery_commitment_operation(GrapheneObject):
                             (
                                 "recovery_key",
                                 (
-                                    Optional(PublicKeyVariant(kwargs["recovery_key"]))
+                                    Optional(PublicKey(kwargs["recovery_key"]))
                                     if kwargs.get("recovery_key")
                                     else Optional(None)
                                 ),

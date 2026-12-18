@@ -207,14 +207,37 @@ class PQGatedMap(GrapheneObject):
     def __bytes__(self):
         from .pq.pq_format import get_pq_format, PQ_FORMAT_LEGACY
         if get_pq_format() == PQ_FORMAT_LEGACY:
-            # Emit zero bytes: empty map count = 0x00
-            return b"\x00"
+            # Emit zero bytes (empty) in legacy format - no count byte.
+            # Core's fc::raw::pq_gated emits zero bytes for the gated field
+            # in legacy format, so Python must match exactly (AD-9-104).
+            return b""
         return bytes(self._inner_map)
 
     def __json__(self):
         if hasattr(self._inner_map, "__json__"):
             return self._inner_map.__json__()
         return {}
+
+
+class PQGatedVector(GrapheneObject):
+    """Wrapper that mirrors fc::raw::pq_gated<Vector>:
+    - In legacy format: emits zero bytes
+    - In current format: emits the wrapped vector normally
+    """
+
+    def __init__(self, inner_vector):
+        self._inner_vector = inner_vector
+
+    def __bytes__(self):
+        from .pq.pq_format import get_pq_format, PQ_FORMAT_LEGACY
+        if get_pq_format() == PQ_FORMAT_LEGACY:
+            return b""
+        return b"".join(bytes(item) for item in self._inner_vector)
+
+    def __json__(self):
+        if hasattr(self._inner_vector, "__json__"):
+            return self._inner_vector.__json__()
+        return []
 
 
 class Permission(GrapheneObject):
@@ -281,25 +304,10 @@ class Permission(GrapheneObject):
                 key=lambda pair: _binary(pair[0]),
             )
 
-            from .pq.pq_format import get_pq_format, PQ_FORMAT_CURRENT
-
-            is_pq_format = get_pq_format() == PQ_FORMAT_CURRENT
-            weight_type = Uint64 if is_pq_format else Uint32
-            key_weight_type = Uint64 if is_pq_format else Uint16
-
-            # Rebuild maps with correct weight types for PQ format
-            if is_pq_format:
-                def _to_int(x):
-                    return x.data if hasattr(x, 'data') else int(x)
-                account_auths = [
-                    (k, Uint64(_to_int(w))) for k, w in account_auths
-                ]
-                classical_keys = [
-                    (k, Uint64(_to_int(w))) for k, w in classical_keys
-                ]
-                address_auths = [
-                    (k, Uint64(_to_int(w))) for k, w in address_auths
-                ]
+            # Core always uses Uint32 for weight_threshold and Uint16 for map
+            # weights regardless of pq_format. Only pq_key_auths is format-gated.
+            weight_type = Uint32
+            key_weight_type = Uint16
 
             fields = [
                 ("weight_threshold", weight_type(int(kwargs["weight_threshold"]))),
@@ -594,7 +602,6 @@ class Blind_input(GrapheneObject):
                     [
                         ("commitment", Bytes(kwargs["commitment"])),
                         ("owner", Permission(kwargs["owner"])),
-                        ("extensions", Set([])),
                     ]
                 )
             )

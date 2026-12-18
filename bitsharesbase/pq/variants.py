@@ -184,22 +184,23 @@ class PublicKeyVariant:
             )
 
         # SLH-DSA: normalize data to include parameter-set byte (pset).
-        # FIPS 205: SLH-DSA key data = pset byte (0x00=128s, 0x01=256s) + key.
+        # FIPS 205: SLH-DSA key data = pset byte (0x03=128s, 0x07=256s) + key.
+        # Matches core's pq_signature.hpp SLH-DSA parameter-set values.
         # If raw data is just the key bytes (32 or 64), prepend the pset byte
         # derived from length so wire→object→string→object round-trips are
         # byte-identical with from_buffer / from_public_key_string.
         if type_id == KEY_TYPE_SLH_DSA:
             if len(raw) == 32:
-                raw = bytes([0x00]) + raw
+                raw = bytes([0x03]) + raw
             elif len(raw) == 64:
-                raw = bytes([0x01]) + raw
+                raw = bytes([0x07]) + raw
             elif len(raw) < 1:
                 raise ValueError(
                     "SLH-DSA key data must include parameter-set byte"
                 )
-            elif raw[0] not in (0x00, 0x01):
+            elif raw[0] not in (0x03, 0x07):
                 raise ValueError(
-                    "SLH-DSA parameter-set byte must be 0x00 (128s) or 0x01 (256s)"
+                    "SLH-DSA parameter-set byte must be 0x03 (128s) or 0x07 (256s)"
                 )
 
         self._raw = bytes(raw)
@@ -218,9 +219,9 @@ class PublicKeyVariant:
         return bytes([self._type]) + self._raw
 
     def key_id(self) -> bytes:
-        # Spec Appendix F.1: key_id = SHA-256(tag || data).
-        # Matches C++ pq_public_key_type::key_id() exactly.
-        return hashlib.sha256(bytes([self._type]) + self._raw).digest()
+        # Core pq_public_key_type::key_id() = SHA-384(tag || data)[:32]
+        # Matches C++ pq_key.cpp:115-122 exactly.
+        return hashlib.sha384(bytes([self._type]) + self._raw).digest()[:32]
 
     def to_buffer(self) -> bytes:
         return bytes(self)
@@ -250,9 +251,9 @@ class PublicKeyVariant:
                 raise ValueError("PublicKeyVariant: truncated SLH-DSA pset")
             pset = buffer[pos]
             pos += 1
-            if pset == 0x00:
+            if pset == 0x03:
                 data_size = 32  # 128s key follows the pset byte
-            elif pset == 0x01:
+            elif pset == 0x07:
                 data_size = 64  # 256s key follows the pset byte
             else:
                 raise ValueError("unsupported SLH-DSA parameter set")
@@ -339,16 +340,16 @@ class PublicKeyVariant:
         # SLH-DSA: normalize data to include the parameter-set byte so that
         # wire→object→string→object round-trips are byte-identical. from_buffer
         # stores pset+body; from_public_key_string must re-add the pset byte
-        # derived from key length (32 → 0x00/128s, 64 → 0x01/256s).
+        # derived from key length (32 → 0x03/128s, 64 → 0x07/256s).
         if type_id == KEY_TYPE_SLH_DSA:
-            if len(data) == 33 and data[0] == 0x00:
+            if len(data) == 33 and data[0] == 0x03:
                 pass  # already has pset byte
-            elif len(data) == 65 and data[0] == 0x01:
+            elif len(data) == 65 and data[0] == 0x07:
                 pass  # already has pset byte
             elif len(data) == 32:
-                data = bytes([0x00]) + data
+                data = bytes([0x03]) + data
             elif len(data) == 64:
-                data = bytes([0x01]) + data
+                data = bytes([0x07]) + data
             else:
                 raise ValueError(
                     "SLH-DSA key data must be 32 (128s) or 64 (256s) bytes, got %d"
@@ -393,8 +394,9 @@ class PublicKeyVariant:
 class KemKeyVariant:
     """ML-KEM-1024 encapsulation key (BSIP-137 / WP-P1).
 
-    Wire format: bytes([0xFF]) + data (1568 bytes) — exact-size, NO length prefix.
-    Not a valid pq_public_key_type tag; uses separate BTSKEM base58 prefix.
+    Wire format: bytes([0x00]) + data (1568 bytes) — exact-size, NO length prefix.
+    Matches core's pq_kem_key_type tag 0x00 (1568-byte ML-KEM-1024 EK).
+    Uses BTSKEM base58 prefix: base58(tag || data || SHA-384(tag||data)[0:4]).
     """
 
     KEY_REF_SIZE = 32
@@ -405,7 +407,8 @@ class KemKeyVariant:
             raise ValueError("KEM key data must be bytes")
         if len(data) != 1568:
             raise ValueError(
-                "ML-KEM-1024 encapsulation key must be 1568 bytes, got %d" % len(data)
+                "ML-KEM-1024 encapsulation key must be 1568 bytes, got %d"
+                % len(data)
             )
         self._data = bytes(data)
 
@@ -414,8 +417,8 @@ class KemKeyVariant:
         return self._data
 
     def __bytes__(self) -> bytes:
-        # Wire format: tag(0xFF) + data
-        return bytes([0xFF]) + self._data
+        # Wire format: tag(0x00) + data (matching core pq_kem_key_type)
+        return bytes([0x00]) + self._data
 
     def to_buffer(self) -> bytes:
         return bytes(self)
@@ -429,9 +432,9 @@ class KemKeyVariant:
                 "KemKeyVariant: expected 1569 bytes (tag + 1568 data), got %d"
                 % len(buffer)
             )
-        if buffer[0] != 0xFF:
+        if buffer[0] != 0x00:
             raise ValueError(
-                "KemKeyVariant: expected tag 0xFF, got 0x%02x" % buffer[0]
+                "KemKeyVariant: expected tag 0x00, got 0x%02x" % buffer[0]
             )
         return cls(buffer[1:])
 
@@ -443,7 +446,7 @@ class KemKeyVariant:
         return hexlify(self.to_buffer()).decode("ascii")
 
     def to_kem_string(self) -> str:
-        # Core format: tag(0xFF) + data -> SHA-384 checksum -> base58(BTSKEM + payload)
+        # Core format: tag(0x00) + data -> SHA-384 checksum -> base58(BTSKEM + payload)
         payload = bytes(self)
         return _base58_check_encode(payload, self.PREFIX_KEM, True)
 
@@ -455,8 +458,8 @@ class KemKeyVariant:
         body = s[len(prefix) :]
         use_sha384 = True
         payload = _base58_check_decode(body, use_sha384)
-        if len(payload) != 1569 or payload[0] != 0xFF:
-            raise ValueError("KEM key payload must start with tag 0xFF")
+        if len(payload) != 1569 or payload[0] != 0x00:
+            raise ValueError("KEM key payload must start with tag 0x00")
         return cls(payload[1:])
 
     def is_pq(self) -> bool:
@@ -513,9 +516,43 @@ class SignatureVariant:
             raise ValueError("key_ref must be 32 bytes")
         if not isinstance(sig, (bytes, bytearray)):
             raise ValueError("sig must be bytes")
+        sig = bytes(sig)
+        # Validate exact signature size per tag (AD-9-111)
+        if type_id == SIG_TYPE_SLH_DSA:
+            if len(sig) < 1:
+                raise ValueError(
+                    "SignatureVariant: SLH-DSA missing parameter-set byte"
+                )
+            pset = sig[0]
+            if pset == 0x03:
+                expected = 7856
+            elif pset == 0x07:
+                expected = 29792
+            else:
+                raise ValueError(
+                    "SignatureVariant: unsupported SLH-DSA parameter set 0x%02x"
+                    % pset
+                )
+            if len(sig) != expected:
+                raise ValueError(
+                    "SignatureVariant: SLH-DSA signature must be %d bytes (including pset), got %d"
+                    % (expected, len(sig))
+                )
+        elif type_id == SIG_TYPE_ABSENT:
+            if len(sig) != 0:
+                raise ValueError(
+                    "SignatureVariant: absent signature must have empty sig bytes"
+                )
+        elif type_id in cls.SIG_SIZES:
+            expected = cls.SIG_SIZES[type_id]
+            if len(sig) != expected:
+                raise ValueError(
+                    "SignatureVariant: wrong signature length for tag %r: "
+                    "expected %d bytes, got %d" % (type_id, expected, len(sig))
+                )
         self._type = int(type_id)
         self._key_ref = bytes(key_ref)
-        self._sig = bytes(sig)
+        self._sig = sig
 
     @property
     def type(self) -> int:
@@ -567,9 +604,9 @@ class SignatureVariant:
             if len(sig) < 1:
                 raise ValueError("SignatureVariant: SLH-DSA missing parameter-set byte")
             pset = sig[0]
-            if pset == 0x00:
+            if pset == 0x03:
                 expected = 7856
-            elif pset == 0x01:
+            elif pset == 0x07:
                 expected = 29792
             else:
                 raise ValueError(
