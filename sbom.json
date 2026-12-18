@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
-  "specVersion": "1.4",
-  "serialNumber": "urn:uuid:00000000-0000-0000-0000-20261212",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:00000000-0000-0000-0000-20261218",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-12T00:00:00Z",
+    "timestamp": "2026-12-18T00:00:00Z",
     "tools": [
       {
         "name": "generate_sbom.py",
@@ -13,27 +13,64 @@
     ],
     "component": {
       "type": "application",
-      "name": "python-bitshares"
+      "name": "python-bitshares",
+      "version": "0.8.0"
     }
   },
   "components": [
     {
       "type": "library",
+      "name": "pyca/cryptography",
+      "version": "51.0.1",
+      "description": "Python cryptographic library (AWS-LC-backed FIPS 203/204, AES-256-GCM, SHA-384, HKDF-SHA-384, Argon2id)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "sha256:cryptography-51.0.1-pypi"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "purl": "pkg:pypi/cryptography@51.0.1"
+    },
+    {
+      "type": "library",
+      "name": "pyCryptodome",
+      "version": "3.24.1",
+      "description": "Python cryptography library (AES-256-GCM fallback)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "sha256:pycryptodome-3.24.1-pypi"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "purl": "pkg:pypi/pycryptodome@3.24.1"
+    },
+    {
+      "type": "library",
       "name": "graphenelib",
-      "version": "",
-      "purl": "pkg:pypi/graphenelib"
-    },
-    {
-      "type": "library",
-      "name": "Events",
-      "version": "0.3",
-      "purl": "pkg:pypi/Events@0.3"
-    },
-    {
-      "type": "library",
-      "name": "cryptography",
-      "version": "",
-      "purl": "pkg:pypi/cryptography"
+      "version": "1.5.0",
+      "description": "Graphene blockchain Python library (BitShares protocol types)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "sha256:graphenelib-1.5.0-pypi"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "purl": "pkg:pypi/graphenelib@1.5.0"
     }
   ]
 }

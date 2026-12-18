@@ -24,3 +24,16 @@ jobs:
         pip install tox tox-gh-actions
     - name: Test with tox
       run: tox
+
+  validate-cbom:
+    name: Validate CycloneDX CBOM
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Validate CBOM against CycloneDX 1.6 schema
+      run: python3 tooling/validate_cbom.py cyclonedx.json

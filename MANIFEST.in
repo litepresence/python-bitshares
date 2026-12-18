@@ -1,3 +1,5 @@
 include *.md
 include requirements.txt
 include requirements-test.txt
+include cyclonedx.json
+include sbom.json
