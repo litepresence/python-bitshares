@@ -65,7 +65,7 @@ PREFIX_MLD = PREFIX_MLDSA_87
 KEY_TYPE_SIZES = {
     KEY_TYPE_MLDSA_87: 2592,
     KEY_TYPE_MLDSA_65: 1952,
-    KEY_TYPE_SLH_DSA: None,  # variable: 32 (128s) or 64 (256s) after pset byte
+    KEY_TYPE_SLH_DSA: None,  # variable: 32/64 B key + 1 B pset (33/65 B wire)
     KEY_TYPE_SHA256_COMMITMENT: 32,
 }
 
