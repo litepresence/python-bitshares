@@ -74,18 +74,19 @@ def check_governance_floors(
     Returns None if all floors pass, or a violation message string.
 
     Floor checks:
-      1. Cannot disable all PQ schemes (at least one value-bearing family
-         must remain enabled — tag 0 ML-DSA-87).
+      1. Cannot disable all PQ schemes (at least one must remain enabled
+         — tags 0-3: ML-DSA-87, ML-DSA-65, SLH-DSA, commitment).
       2. Cannot strand funds (disabling a scheme must not make existing
          authorities unsatisfiable).
       3. Cannot re-enable ECDSA-only authority after sunset.
       4. Emergency sunset cannot advance the deadline immediately.
     """
-    # Floor 1: ML-DSA-87 (tag 0) is the value-bearing family; cannot be
-    # disabled alone or together with all other families.
-    ML_DSA_87_TAG = 0x00
-    if disabled_pq_schemes & (1 << ML_DSA_87_TAG):
-        return "Cannot disable ML-DSA-87 (last value-bearing PQ family)"
+    # Floor 1: Cannot disable all PQ signature schemes - at least one must
+    # remain enabled (BSIP-148 / core committee_member_evaluator.cpp:119-120).
+    # all_pq_schemes = 0x0F (tags 0-3: ML-DSA-87, ML-DSA-65, SLH-DSA, commitment).
+    all_pq_schemes = 0x0F
+    if (disabled_pq_schemes & all_pq_schemes) == all_pq_schemes:
+        return "Cannot disable all PQ signature schemes - at least one must remain enabled"
 
     # Floor 4: Emergency sunset deadline
     if pq_emergency_sunset and pq_authority_deadline is not None:
