@@ -7,15 +7,13 @@ and a high tier at 256 MiB, t=3, p=1 for high-value wallets and the protected
 profile. Parameters are constants so every wallet derives keys identically and
 the floor can be audited.
 
-Salts are domain-separated and account-bound. A wallet salt is
+Salts are domain-separated and account-bound. A wallet salt is the literal
+string ``BTS-PQ-<TIER>/v1/<account>`` (no hashing), matching core's
+``fc::argon2_salt_prefix(tier) + account`` per Spec 7.2 / A3 4.13.
+The core passes this literal string directly to Argon2id as the salt.
 
-    SHA-384( SHA-384("BTS-PQ-<TIER>/v1/" || account) || random16 )[:16]
-
-so the same password never yields the same seed for two accounts, and the
-stored salt stays unique per wallet through the fresh random half. The result
-is deterministic given ``(account, tier, random)``, which lets the C++ and JS
-SDKs reproduce the same vectors. ``new_salt()`` with no account keeps the
-legacy random-only behaviour for callers that have no account context.
+``new_salt(account, tier)`` returns the UTF-8 encoded literal salt string.
+With no account, returns a plain random salt (legacy callers).
 
 The derived key feeds AES-256-GCM wallet encryption.
 """
@@ -47,8 +45,8 @@ ARGON2ID_TIER_LIGHT = "light"
 ARGON2ID_TIER_HIGH = "high"
 ARGON2ID_TIERS = (ARGON2ID_TIER_LIGHT, ARGON2ID_TIER_HIGH)
 ARGON2ID_SALT_DOMAINS = {
-    ARGON2ID_TIER_LIGHT: b"BTS-PQ-LIGHT/v1/",
-    ARGON2ID_TIER_HIGH: b"BTS-PQ-HIGH/v1/",
+    ARGON2ID_TIER_LIGHT: "BTS-PQ-LIGHT/v1/",
+    ARGON2ID_TIER_HIGH: "BTS-PQ-HIGH/v1/",
 }
 
 # High tier Argon2id parameter floor (256 MiB = 262144 KiB).
@@ -65,20 +63,21 @@ def normalize_tier(tier: str) -> str:
     return normalised
 
 
-def salt_domain(tier: str = ARGON2ID_TIER_LIGHT) -> bytes:
+def salt_domain(tier: str = ARGON2ID_TIER_LIGHT) -> str:
     """Domain-separation prefix for ``tier`` (``BTS-PQ-LIGHT/v1/`` or ``BTS-PQ-HIGH/v1/``)."""
     return ARGON2ID_SALT_DOMAINS[normalize_tier(tier)]
 
 
-def account_salt_prefix(account: str, tier: str = ARGON2ID_TIER_LIGHT) -> bytes:
-    """SHA-384 of ``domain_prefix || account`` (48 bytes).
+def account_salt_prefix(account: str, tier: str = ARGON2ID_TIER_LIGHT) -> str:
+    """Literal account-bound salt string per Spec 7.2 / A3 4.13.
 
-    The account identifier is bound into the salt so two accounts with the
-    same password derive different wallet keys.
+    Returns the literal string ``BTS-PQ-<TIER>/v1/<account>`` (no hashing).
+    This matches the core's `fc::argon2_salt_prefix(tier) + account` exactly,
+    ensuring cross-language wallet v2 compatibility.
     """
     if not isinstance(account, str) or not account:
         raise ValueError("account must be a non-empty string")
-    return hashlib.sha384(salt_domain(tier) + account.encode("utf8")).digest()
+    return salt_domain(tier) + account
 
 
 def new_salt(
@@ -88,12 +87,10 @@ def new_salt(
 ) -> bytes:
     """Generate a 16-byte Argon2id salt.
 
-    With ``account``, the salt is account-bound and domain-separated:
-    ``SHA-384(account_salt_prefix(account, tier) || random)[:16]``. Without an
-    account, a plain random salt is returned (legacy callers).
-
-    ``random`` must be 16 bytes when supplied and defaults to ``os.urandom``.
-    The result is deterministic given ``(account, tier, random)``.
+    With ``account``, returns the account-bound salt string encoded as UTF-8
+    bytes (literal ``BTS-PQ-<TIER>/v1/<account>``), matching core's behavior.
+    The core uses the literal string directly as Argon2id salt; no hashing.
+    Without an account, returns a plain random salt (legacy callers).
     """
     tier = normalize_tier(tier)
     if random is None:
@@ -108,8 +105,9 @@ def new_salt(
             raise ValueError("random must be %d bytes" % ARGON2ID_SALT_LEN)
     if account is None:
         return random_bytes
-    prefix = account_salt_prefix(account, tier)
-    return hashlib.sha384(prefix + random_bytes).digest()[:ARGON2ID_SALT_LEN]
+    # Use literal account-bound salt string per Spec 7.2 / A3 4.13.
+    # Core uses literal string directly as Argon2id salt (no hashing).
+    return account_salt_prefix(account, tier).encode("utf8")
 
 
 @dataclass(frozen=True)
@@ -169,12 +167,19 @@ def derive_wallet_key(
     Uses Argon2id with the selected tier (light: >= 64 MiB, high: >= 256 MiB),
     t=3, p=1, then expands via HKDF-SHA-384 with fixed info string to produce
     the final 32-byte KEK (per Spec 7.2 / AD-9-125).
+
+    The salt is the literal UTF-8 encoded account-bound string
+    ``BTS-PQ-<TIER>/v1/<account>`` (no hashing), matching core's behavior.
+    The salt length varies by account name. Legacy 16-byte random salts are
+    still accepted for backward compatibility with old wallet files.
     """
     be = backend or get_backend()
     if isinstance(password, str):
         password = password.encode("utf8")
-    if len(salt) != ARGON2ID_SALT_LEN:
-        raise ValueError("salt must be %d bytes" % ARGON2ID_SALT_LEN)
+    # Accept new literal salt (any length >= 1), legacy 16-byte salt,
+    # or the old 64-byte domain-separated format for backward compatibility.
+    if len(salt) < 1:
+        raise ValueError("salt must be at least 1 byte")
     p = params or Argon2idParams()
     argon2id_output = be.argon2id(
         password=password,

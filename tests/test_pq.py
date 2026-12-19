@@ -221,42 +221,39 @@ class TestArgon2idKDF(unittest.TestCase):
             Argon2idParams.for_tier("medium")
 
     def test_domain_prefixes(self):
-        self.assertEqual(salt_domain("light"), b"BTS-PQ-LIGHT/v1/")
-        self.assertEqual(salt_domain("high"), b"BTS-PQ-HIGH/v1/")
+        self.assertEqual(salt_domain("light"), "BTS-PQ-LIGHT/v1/")
+        self.assertEqual(salt_domain("high"), "BTS-PQ-HIGH/v1/")
 
     def test_account_salt_is_domain_separated_and_deterministic(self):
         rnd = bytes(range(16))
         light = new_salt(account="alice", tier="light", random=rnd)
         self.assertEqual(light, new_salt(account="alice", tier="light", random=rnd))
-        self.assertEqual(len(light), 16)
+        # Salt is now literal string "BTS-PQ-LIGHT/v1/alice" (no hashing, no random)
+        self.assertEqual(light, b"BTS-PQ-LIGHT/v1/alice")
         self.assertNotEqual(light, new_salt(account="alice", tier="high", random=rnd))
 
     def test_same_password_different_accounts_different_salts(self):
-        rnd = bytes(range(16))
-        alice = new_salt(account="alice", random=rnd)
-        bob = new_salt(account="bob", random=rnd)
+        alice = new_salt(account="alice")
+        bob = new_salt(account="bob")
         self.assertNotEqual(alice, bob)
 
     def test_same_account_different_random_different_salts(self):
+        # With literal salt, random is ignored when account is provided
         alice_a = new_salt(account="alice", random=b"\x01" * 16)
         alice_b = new_salt(account="alice", random=b"\x02" * 16)
-        self.assertNotEqual(alice_a, alice_b)
+        self.assertEqual(alice_a, alice_b)
 
     def test_salt_matches_shipped_formula(self):
-        import hashlib
-
-        rnd = b"\x07" * 16
-        expected = hashlib.sha384(
-            hashlib.sha384(b"BTS-PQ-LIGHT/v1/" + b"alice").digest() + rnd
-        ).digest()[:16]
-        self.assertEqual(new_salt(account="alice", random=rnd), expected)
+        # New format: literal string "BTS-PQ-LIGHT/v1/alice" (no hashing)
+        self.assertEqual(new_salt(account="alice"), b"BTS-PQ-LIGHT/v1/alice")
 
     def test_salt_random_must_be_16_bytes(self):
         with self.assertRaises(ValueError):
             new_salt(account="alice", random=b"\x00" * 15)
 
     def test_high_tier_derives_different_key(self):
-        salt = new_salt(account="alice", tier="light", random=b"\x05" * 16)
+        # New salt format: literal string, no random component
+        salt = new_salt(account="alice", tier="light")
         light = derive_wallet_key(
             "correct passphrase", salt, params=Argon2idParams.for_tier("light")
         )

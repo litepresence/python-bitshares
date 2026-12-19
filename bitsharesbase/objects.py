@@ -289,6 +289,19 @@ class Permission(GrapheneObject):
                         (PublicKey(key, prefix=prefix), Uint16(weight))
                     )
 
+            # Also accept explicit pq_key_auths (e.g., from CLI migrate command).
+            # Each entry is [PublicKeyVariant or [tag, data], weight].
+            for entry in kwargs.get("pq_key_auths", []):
+                if isinstance(entry, (tuple, list)):
+                    key = entry[0]
+                    weight = entry[1] if len(entry) > 1 else 1
+                else:
+                    key = entry
+                    weight = 1
+                if not isinstance(key, PublicKeyVariant):
+                    key = PublicKeyVariant.fromObject(key)
+                pq_keys.append((key, Uint16(weight)))
+
             # Core's public_key_type::operator< (types.hpp:181) compares raw
             # 33-byte public_key_data bytes, NOT address hash. Sort here so
             # the encoder produces byte-identical authority bytes for

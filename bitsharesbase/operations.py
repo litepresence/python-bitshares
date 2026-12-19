@@ -1300,7 +1300,11 @@ class Account_migrate_pq_operation(GrapheneObject):
                             (
                                 "new_memo_key",
                                 (
-                                    Optional(KemKeyVariant(kwargs["new_memo_key"]))
+                                    Optional(
+                                        kwargs["new_memo_key"]
+                                        if isinstance(kwargs["new_memo_key"], KemKeyVariant)
+                                        else KemKeyVariant(kwargs["new_memo_key"])
+                                    )
                                     if kwargs.get("new_memo_key")
                                     else Optional(None)
                                 ),

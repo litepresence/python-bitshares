@@ -141,7 +141,9 @@ class TestWalletV2(unittest.TestCase):
         alice = WalletV2.create("correct passphrase", account="alice")
         bob = WalletV2.create("correct passphrase", account="bob")
         self.assertNotEqual(alice._salt, bob._salt)
-        self.assertEqual(len(alice._salt), 16)
+        # Salt is now literal string "BTS-PQ-LIGHT/v1/<account>" (no hashing)
+        self.assertEqual(alice._salt, b"BTS-PQ-LIGHT/v1/alice")
+        self.assertEqual(bob._salt, b"BTS-PQ-LIGHT/v1/bob")
 
     def test_high_tier_wallet_uses_256_mib(self):
         path = self._path("wallet-high.json")

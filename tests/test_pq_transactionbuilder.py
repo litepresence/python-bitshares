@@ -16,6 +16,7 @@ from bitsharesbase.pq.variants import (
     KEY_TYPE_MLDSA_87,
     PublicKeyVariant,
     SignatureVariant,
+    KemKeyVariant,
 )
 
 
@@ -82,9 +83,7 @@ class TestTransactionBuilderPQ(unittest.TestCase):
                         [PublicKeyVariant((KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952)), 1]
                     ],
                 },
-                "new_memo_key": PublicKeyVariant(
-                    (KEY_TYPE_MLDSA_87, bytes([0x03]) * 2592)
-                ),
+                "new_memo_key": KemKeyVariant(bytes([0x03] * 1568)),
                 "migrate_address_auths": False,
             },
         )

@@ -27,6 +27,7 @@ from bitsharesbase.objects import (
 from bitsharesbase.pq.variants import (
     KEY_TYPE_MLDSA_87,
     PublicKeyVariant,
+    KemKeyVariant,
 )
 from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 from bitsharesbase.pq.variants import SignatureVariant
@@ -39,6 +40,7 @@ class TestPQFidelity(unittest.TestCase):
         """account_migrate_pq_operation serializes with owner_address_keys,
         active_address_keys, and pq_address_keys."""
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x42]) * 2592))
+        kem_pk = KemKeyVariant(bytes([0x42] * 1568))
         classical_key_hex = "02" + "42" * 32  # 33-byte compressed secp256k1 key
 
         with pq_format(PQ_FORMAT_CURRENT):
@@ -47,7 +49,7 @@ class TestPQFidelity(unittest.TestCase):
                 "account": "1.2.10",
                 "owner": None,
                 "active": None,
-                "new_memo_key": pk,
+                "new_memo_key": kem_pk,
                 "migrate_address_auths": True,
                 "owner_address_keys": [
                     [classical_key_hex, 10],
@@ -76,7 +78,7 @@ class TestPQFidelity(unittest.TestCase):
                 "account": "1.2.10",
                 "owner": None,
                 "active": None,
-                "new_memo_key": pk,
+                "new_memo_key": kem_pk,
                 "migrate_address_auths": True,
                 "owner_address_keys": [
                     [classical_key_hex, 10],
@@ -96,7 +98,7 @@ class TestPQFidelity(unittest.TestCase):
 
     def test_authority_above_65535_weight(self):
         """Authority with weight_threshold > 65535 serializes correctly
-        using uint64 weights in PQ format."""
+        using uint32 weight_threshold and uint16 weights in PQ format."""
         with pq_format(PQ_FORMAT_CURRENT):
             auth = Permission(
                 weight_threshold=70000,
@@ -108,19 +110,21 @@ class TestPQFidelity(unittest.TestCase):
             )
             wire = bytes(auth)
 
-            # Verify weight_threshold is encoded as uint64 (8 bytes LE)
-            self.assertEqual(wire[:8], (70000).to_bytes(8, "little"))
+            # Verify weight_threshold is encoded as uint32 (4 bytes LE)
+            # Core uses uint32 for weight_threshold regardless of pq_format
+            self.assertEqual(wire[:4], (70000).to_bytes(4, "little"))
 
-            # Weights in key_auths should be uint64 (8 bytes LE each)
+            # Weights in key_auths are uint16 (2 bytes LE each)
             # key_auths map count = 2 (0x02)
-            # Then first key (33 bytes) + weight (8 bytes)
-            # Then second key (33 bytes) + weight (8 bytes)
+            # Then first key (33 bytes) + weight (2 bytes)
+            # Then second key (33 bytes) + weight (2 bytes)
 
     def test_proposal_with_pq_operations(self):
         """Proposal containing PQ operations encodes correctly."""
         from bitsharesbase.operations import Proposal_create
 
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x42]) * 2592))
+        kem_pk = KemKeyVariant(bytes([0x42] * 1568))
 
         # Create a proposal with account_migrate_pq
         with pq_format(PQ_FORMAT_CURRENT):
@@ -129,7 +133,7 @@ class TestPQFidelity(unittest.TestCase):
                 "account": "1.2.10",
                 "owner": {"weight_threshold": 1, "key_auths": [("02" + "42" * 32, 1)]},
                 "active": None,
-                "new_memo_key": pk,
+                "new_memo_key": kem_pk,
                 "migrate_address_auths": False,
                 "owner_address_keys": [],
                 "active_address_keys": [],
@@ -151,18 +155,17 @@ class TestPQFidelity(unittest.TestCase):
             self.assertGreater(len(wire), 0)
 
     def test_wrong_length_signature_rejected_client_side(self):
-        """Client rejects signatures with wrong length for given tag."""
+        """Client rejects signatures with wrong length for given tag at construction time."""
         from bitsharesbase.pq import get_backend
 
         # ML-DSA-87 signature must be exactly 4627 bytes
         wrong_sig = bytes([0x00] * 4626)  # One byte short
         key_ref = bytes([0x42] * 32)
 
-        sig = SignatureVariant(0, key_ref, wrong_sig)
-
-        # Verify that the signature length is checked
-        self.assertEqual(len(sig.sig), 4626)
-        self.assertNotEqual(len(sig.sig), 4627)
+        # SignatureVariant constructor should reject wrong-length signatures
+        with self.assertRaises(ValueError) as cm:
+            SignatureVariant(0, key_ref, wrong_sig)
+        self.assertIn("wrong signature length", str(cm.exception))
 
         # The verification function should reject wrong-length signatures
         # This tests client-side rejection before sending to chain
