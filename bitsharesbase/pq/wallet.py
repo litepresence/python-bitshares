@@ -34,6 +34,11 @@ import os
 from typing import Optional
 
 from .backend import AbstractPQBackend
+from .brainkey import (
+    ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS,
+    ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS,
+    entropy_meets_floor,
+)
 from .kdf import (
     ARGON2ID_TIER_LIGHT,
     Argon2idParams,
@@ -110,6 +115,17 @@ class WalletV2:
         self = cls(backend=backend)
         validate_passphrase(passphrase)
         tier = normalize_tier(tier)
+        # Enforce entropy floor per Spec 7.2 / AD-9-126
+        floor_bits = (
+            ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS
+            if tier == "high"
+            else ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS
+        )
+        if not entropy_meets_floor(passphrase, floor_bits):
+            raise WalletV2Error(
+                "passphrase does not meet entropy floor: %d bits required for %s tier"
+                % (floor_bits, tier)
+            )
         self._tier = tier
         self._account = account
         self._salt = new_salt(account=account, tier=tier)
@@ -135,6 +151,17 @@ class WalletV2:
         if self._master_ct is None:
             raise WalletV2Error("wallet has no master key")
         validate_passphrase(passphrase)
+        # Enforce entropy floor per Spec 7.2 / AD-9-126
+        floor_bits = (
+            ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS
+            if self._tier == "high"
+            else ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS
+        )
+        if not entropy_meets_floor(passphrase, floor_bits):
+            raise WalletV2Error(
+                "passphrase does not meet entropy floor: %d bits required for %s tier"
+                % (floor_bits, self._tier)
+            )
         try:
             kek = derive_wallet_key(
                 passphrase, self._salt, params=self._kdf_params, backend=self.be

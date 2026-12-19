@@ -120,14 +120,14 @@ def derive_mldsa_seed(
     role: str,
     extra_entropy: Optional[bytes] = None,
 ) -> bytes:
-    """32-byte ML-DSA-87 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info||"mldsa", L=32).
+    """32-byte ML-DSA-87 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=32).
 
     If ``extra_entropy`` is provided (32 bytes from CSPRNG), it is mixed into
-    the HKDF info as ``role_info || b"mldsa" || b"extra" || extra_entropy`` for
+    the HKDF info as ``role_info || b"extra" || extra_entropy`` for
     domain separation (Spec §7.2 independent entropy path).
     """
     backend = get_backend()
-    info = derive_role_info(account_index, role) + b"mldsa"
+    info = derive_role_info(account_index, role)
     if extra_entropy is not None:
         if len(extra_entropy) != 32:
             raise ValueError("extra_entropy must be 32 bytes")
@@ -142,14 +142,14 @@ def derive_mlkem_seed(
     role: str,
     extra_entropy: Optional[bytes] = None,
 ) -> bytes:
-    """64-byte ML-KEM-1024 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info||"mlkem", L=64).
+    """64-byte ML-KEM-1024 seed: HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=64).
 
     If ``extra_entropy`` is provided (32 bytes from CSPRNG), it is mixed into
-    the HKDF info as ``role_info || b"mlkem" || b"extra" || extra_entropy`` for
+    the HKDF info as ``role_info || b"extra" || extra_entropy`` for
     domain separation (Spec §7.2 independent entropy path).
     """
     backend = get_backend()
-    info = derive_role_info(account_index, role) + b"mlkem"
+    info = derive_role_info(account_index, role)
     if extra_entropy is not None:
         if len(extra_entropy) != 32:
             raise ValueError("extra_entropy must be 32 bytes")

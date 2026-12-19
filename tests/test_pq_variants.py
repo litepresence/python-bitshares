@@ -106,7 +106,7 @@ class TestPublicKeyVariantWire(unittest.TestCase):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x02]) * 2592),
             # ML-DSA-65 (tag 1) is reserved and rejected - not included in round-trip
-            (KEY_TYPE_SLH_DSA, b"\x01" + bytes([0x04]) * 64),
+            (KEY_TYPE_SLH_DSA, b"\x01" + bytes([0x04]) * 64),  # 0x01 = SLH-DSA-256s (64-byte key)
             (KEY_TYPE_SHA256_COMMITMENT, bytes([0x05]) * 32),
         ]
         for type_id, data in cases:

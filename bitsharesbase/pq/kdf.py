@@ -136,8 +136,8 @@ class Argon2idParams:
             raise ValueError("time_cost must be >= 1")
         if self.parallelism < 1:
             raise ValueError("parallelism must be >= 1")
-        if self.length < 16:
-            raise ValueError("length must be >= 16 bytes")
+        if self.length != 32:
+            raise ValueError("length must be 32 bytes (AES-256-GCM key size)")
 
     @classmethod
     def for_tier(cls, tier: str = ARGON2ID_TIER_LIGHT) -> "Argon2idParams":
@@ -167,7 +167,8 @@ def derive_wallet_key(
     """Derive a 32-byte wallet encryption key from ``password`` and ``salt``.
 
     Uses Argon2id with the selected tier (light: >= 64 MiB, high: >= 256 MiB),
-    t=3, p=1.
+    t=3, p=1, then expands via HKDF-SHA-384 with fixed info string to produce
+    the final 32-byte KEK (per Spec 7.2 / AD-9-125).
     """
     be = backend or get_backend()
     if isinstance(password, str):
@@ -175,7 +176,7 @@ def derive_wallet_key(
     if len(salt) != ARGON2ID_SALT_LEN:
         raise ValueError("salt must be %d bytes" % ARGON2ID_SALT_LEN)
     p = params or Argon2idParams()
-    return be.argon2id(
+    argon2id_output = be.argon2id(
         password=password,
         salt=salt,
         time_cost=p.time_cost,
@@ -183,3 +184,6 @@ def derive_wallet_key(
         parallelism=p.parallelism,
         length=p.length,
     )
+    # HKDF-SHA-384 expansion: Argon2id output -> 32-byte KEK
+    info = b"BTS-PQ-WALLET-KEK/v1"
+    return be.hkdf_sha384(ikm=argon2id_output, salt=b"", info=info, length=32)

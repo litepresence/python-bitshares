@@ -189,18 +189,21 @@ class PublicKeyVariant:
         # If raw data is just the key bytes (32 or 64), prepend the pset byte
         # derived from length so wire→object→string→object round-trips are
         # byte-identical with from_buffer / from_public_key_string.
+        # SLH-DSA parameter-set bytes per core pq_key.hpp:
+        #   0x00 = SLH-DSA-128s (32-byte key)
+        #   0x01 = SLH-DSA-256s (64-byte key)
         if type_id == KEY_TYPE_SLH_DSA:
             if len(raw) == 32:
-                raw = bytes([0x03]) + raw
+                raw = bytes([0x00]) + raw
             elif len(raw) == 64:
-                raw = bytes([0x07]) + raw
+                raw = bytes([0x01]) + raw
             elif len(raw) < 1:
                 raise ValueError(
                     "SLH-DSA key data must include parameter-set byte"
                 )
-            elif raw[0] not in (0x03, 0x07):
+            elif raw[0] not in (0x00, 0x01):
                 raise ValueError(
-                    "SLH-DSA parameter-set byte must be 0x03 (128s) or 0x07 (256s)"
+                    "SLH-DSA parameter-set byte must be 0x00 (128s) or 0x01 (256s)"
                 )
 
         self._raw = bytes(raw)
@@ -247,13 +250,14 @@ class PublicKeyVariant:
             data_size = 2592
         elif type_id == KEY_TYPE_SLH_DSA:
             # SLH-DSA: the parameter-set byte is part of the key payload.
+            # 0x00 = SLH-DSA-128s (32-byte key), 0x01 = SLH-DSA-256s (64-byte key)
             if pos >= len(buffer):
                 raise ValueError("PublicKeyVariant: truncated SLH-DSA pset")
             pset = buffer[pos]
             pos += 1
-            if pset == 0x03:
+            if pset == 0x00:
                 data_size = 32  # 128s key follows the pset byte
-            elif pset == 0x07:
+            elif pset == 0x01:
                 data_size = 64  # 256s key follows the pset byte
             else:
                 raise ValueError("unsupported SLH-DSA parameter set")
@@ -340,16 +344,16 @@ class PublicKeyVariant:
         # SLH-DSA: normalize data to include the parameter-set byte so that
         # wire→object→string→object round-trips are byte-identical. from_buffer
         # stores pset+body; from_public_key_string must re-add the pset byte
-        # derived from key length (32 → 0x03/128s, 64 → 0x07/256s).
+        # derived from key length (32 → 0x00/128s, 64 → 0x01/256s).
         if type_id == KEY_TYPE_SLH_DSA:
-            if len(data) == 33 and data[0] == 0x03:
+            if len(data) == 33 and data[0] == 0x00:
                 pass  # already has pset byte
-            elif len(data) == 65 and data[0] == 0x07:
+            elif len(data) == 65 and data[0] == 0x01:
                 pass  # already has pset byte
             elif len(data) == 32:
-                data = bytes([0x03]) + data
+                data = bytes([0x00]) + data
             elif len(data) == 64:
-                data = bytes([0x07]) + data
+                data = bytes([0x01]) + data
             else:
                 raise ValueError(
                     "SLH-DSA key data must be 32 (128s) or 64 (256s) bytes, got %d"
@@ -538,13 +542,13 @@ class SignatureVariant:
                     "SignatureVariant: SLH-DSA signature must be %d bytes (including pset), got %d"
                     % (expected, len(sig))
                 )
-        elif type_id == SIG_TYPE_ABSENT:
+        elif type_id == 0xFF:  # SIG_TYPE_ABSENT
             if len(sig) != 0:
                 raise ValueError(
                     "SignatureVariant: absent signature must have empty sig bytes"
                 )
-        elif type_id in cls.SIG_SIZES:
-            expected = cls.SIG_SIZES[type_id]
+        elif type_id in type(self).SIG_SIZES:
+            expected = type(self).SIG_SIZES[type_id]
             if len(sig) != expected:
                 raise ValueError(
                     "SignatureVariant: wrong signature length for tag %r: "
