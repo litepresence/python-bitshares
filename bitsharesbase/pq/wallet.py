@@ -176,7 +176,7 @@ class WalletV2:
             nonce = bytes.fromhex(self._master_ct["nonce"])
             ct = bytes.fromhex(self._master_ct["ct"])
             tag = bytes.fromhex(self._master_ct["tag"])
-            self._master_key = self.be.aes_gcm_decrypt(kek, nonce, ct, tag)
+            self._master_key = bytearray(self.be.aes_gcm_decrypt(kek, nonce, ct, tag))
         except Exception as exc:  # wrong passphrase -> authentication failure
             self._master_key = None
             self._locked = True
@@ -184,7 +184,9 @@ class WalletV2:
         self._locked = False
 
     def lock(self) -> None:
-        """Clear the decrypted master key from memory."""
+        """Clear the decrypted master key from memory (best-effort zeroize)."""
+        if isinstance(self._master_key, bytearray):
+            self._master_key[:] = b"\x00" * len(self._master_key)
         self._master_key = None
         self._locked = True
 
