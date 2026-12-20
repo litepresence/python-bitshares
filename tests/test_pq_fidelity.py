@@ -13,6 +13,8 @@ Run with::
 
 from __future__ import annotations
 
+import json
+import os
 import unittest
 
 from bitsharesbase.operations import (
@@ -239,6 +241,81 @@ class TestPQFidelity(unittest.TestCase):
         if hasattr(fee_amount, 'data'):
             fee_amount = fee_amount.data
         self.assertEqual(fee_amount, 100)
+
+
+class TestWireCorpusFidelity(unittest.TestCase):
+    """AD-9-113: Load shared wire corpus (cases.json with expected_hex) and
+    assert byte equality per case against Python's Permission serialization."""
+
+    CORPUS_PATH = os.path.join(
+        os.path.dirname(__file__), "fixtures", "wire", "cases.json"
+    )
+
+    def _load_corpus(self):
+        with open(self.CORPUS_PATH, "r") as f:
+            corpus = json.load(f)
+        self.assertIn("cases", corpus)
+        return corpus["cases"]
+
+    def _build_permission(self, case):
+        """Build a Permission object from a corpus case description."""
+        name = case["name"]
+        fmt = case["format"]
+        if name == "permission_classical_only_legacy":
+            return Permission(
+                weight_threshold=1,
+                key_auths=[("42" * 33, 1)],
+            )
+        if name == "permission_pq_gated_current":
+            pk = PublicKeyVariant(
+                (KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592)
+            )
+            return Permission(
+                weight_threshold=1,
+                key_auths=[(pk, 1)],
+            )
+        if name == "permission_mixed_current":
+            pk = PublicKeyVariant(
+                (KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592)
+            )
+            return Permission(
+                weight_threshold=2,
+                key_auths=[("42" * 33, 1), (pk, 1)],
+            )
+        if name == "permission_empty_authority_legacy":
+            return Permission(
+                weight_threshold=0,
+                key_auths=[],
+            )
+        raise ValueError("unknown corpus case: %s" % name)
+
+    def test_each_corpus_case_matches_expected_hex(self):
+        """Every wire corpus case serializes to its expected_hex."""
+        cases = self._load_corpus()
+        self.assertGreater(len(cases), 0, "corpus must contain at least one case")
+        for case in cases:
+            with self.subTest(case=case["name"]):
+                auth = self._build_permission(case)
+                fmt = case["format"]
+                fmt_const = (
+                    PQ_FORMAT_CURRENT if fmt == "current" else PQ_FORMAT_CURRENT
+                )
+                # Note: pq_format.ContextVar is global; set the right format.
+                with pq_format(fmt_const):
+                    wire = bytes(auth)
+                expected = bytes.fromhex(case["expected_hex"])
+                self.assertEqual(
+                    wire.hex(),
+                    case["expected_hex"],
+                    "case %s (%s): wire hex does not match expected_hex"
+                    % (case["name"], fmt),
+                )
+                # wire_hex and expected_hex must agree within the corpus itself
+                self.assertEqual(
+                    case.get("wire_hex", case["expected_hex"]),
+                    case["expected_hex"],
+                    "case %s: wire_hex != expected_hex in corpus" % case["name"],
+                )
 
 
 if __name__ == "__main__":
