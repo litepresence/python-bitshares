@@ -475,5 +475,101 @@ class TestAuthorityWeightAccumulator(unittest.TestCase):
         # with only PQ key - address authorities resolve via owning key
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestBrainkeyGoldenVectors(unittest.TestCase):
+    """BK-01: Cross-language brainkey golden vectors (BSIP-138 Section 3.3).
+
+    These vectors are computed independently with Python's HKDF-SHA-384 and
+    must match the C++ fc implementation byte-for-byte. They pin the
+    salt/info/length conventions so C++, JS, and Python all derive identical
+    seeds from the same brainkey.
+    """
+
+    BRAINKEY = b"my secret brainkey passphrase"
+    CHAIN_ID = b"bitshares-mainnet-chain-id"
+    ACCOUNT_INDEX = 0
+
+    # Expected seeds computed with HKDF-SHA-384:
+    #   role_info = "BTS-PQ-v1" || varuint(account_index) || role
+    #   info      = role_info || b"mldsa" / b"mlkem"
+    #   seed      = HKDF-SHA384(ikm=brainkey, salt=chain_id, info=info, L=32|64)
+    EXPECTED = {
+        "owner": {
+            "mldsa_seed": "7bf4cd5b43afdf7a2c143607376cc3139aff6107a5730de1527b0dd3b54d8ca9",
+            "mlkem_seed": "f1ed6a8f55788933c8b78938b6412a4b2d6e2a0755b28cde290d4eb678bd5b96b6235c2f751d87f47435bd4cc653b8b2e4f8e8d9a802e1ca5394a9ca011147e7",
+        },
+        "active": {
+            "mldsa_seed": "d3c77efe3ff916c32cad3490f9f31d9130dc3fc9757711975605f1e463fab864",
+            "mlkem_seed": "4395e44210bf609ef63652d45420b3997890fcdd291c6328761b9726eb0f8a7596bf68b919e9f7f3daa290d4184242fe1062df301f05f4365f26abe1ef584b46",
+        },
+        "memo": {
+            "mldsa_seed": "b34cf091edcf8415907e686bdc58ee944dc976d8d71099adf6129ec935ff1735",
+            "mlkem_seed": "d8b7d26b80904570b5da56ed331b2cca4c0ad90bbf2c3d3c56db96b0251a20a9632bd253ff9603af6adad302bc517faad3c17e224222ae9dea9fbe71841a82c5",
+        },
+    }
+
+    def test_role_info_matches_bsip_138(self):
+        """derive_role_info produces BTS-PQ-v1 || varuint(index) || role."""
+        for role in ROLES:
+            info = derive_role_info(self.ACCOUNT_INDEX, role)
+            expected = b"BTS-PQ-v1" + bytes([self.ACCOUNT_INDEX]) + role.encode("ascii")
+            self.assertEqual(info, expected, "role_info mismatch for %s" % role)
+
+    def test_mldsa_seed_matches_golden_vector(self):
+        """derive_mldsa_seed output matches independently computed golden vector."""
+        for role in ROLES:
+            seed = derive_mldsa_seed(
+                self.BRAINKEY, self.CHAIN_ID, self.ACCOUNT_INDEX, role
+            )
+            self.assertEqual(len(seed), 32, "ML-DSA seed must be 32 bytes")
+            self.assertEqual(
+                seed.hex(),
+                self.EXPECTED[role]["mldsa_seed"],
+                "ML-DSA seed mismatch for role %s" % role,
+            )
+
+    def test_mlkem_seed_matches_golden_vector(self):
+        """derive_mlkem_seed output matches independently computed golden vector."""
+        for role in ROLES:
+            seed = derive_mlkem_seed(
+                self.BRAINKEY, self.CHAIN_ID, self.ACCOUNT_INDEX, role
+            )
+            self.assertEqual(len(seed), 64, "ML-KEM seed must be 64 bytes")
+            self.assertEqual(
+                seed.hex(),
+                self.EXPECTED[role]["mlkem_seed"],
+                "ML-KEM seed mismatch for role %s" % role,
+            )
+
+    def test_derive_pq_seeds_lengths(self):
+        """derive_pq_seeds returns 32-byte ML-DSA and 64-byte ML-KEM seeds."""
+        for role in ROLES:
+            seeds = derive_pq_seeds(
+                self.BRAINKEY, self.CHAIN_ID, self.ACCOUNT_INDEX, role
+            )
+            self.assertEqual(len(seeds.mldsa_seed), 32)
+            self.assertEqual(len(seeds.mlkem_seed), 64)
+
+    def test_seed_separation_by_role(self):
+        """Different roles produce different seeds (role separation)."""
+        seeds = {}
+        for role in ROLES:
+            s = derive_pq_seeds(self.BRAINKEY, self.CHAIN_ID, self.ACCOUNT_INDEX, role)
+            seeds[role] = s
+        mldsa_seeds = {s.mldsa_seed.hex() for s in seeds.values()}
+        mlkem_seeds = {s.mlkem_seed.hex() for s in seeds.values()}
+        self.assertEqual(len(mldsa_seeds), 3, "ML-DSA seeds must differ by role")
+        self.assertEqual(len(mlkem_seeds), 3, "ML-KEM seeds must differ by role")
+
+    def test_seed_separation_by_account_index(self):
+        """Different account_index values produce different seeds."""
+        s0 = derive_pq_seeds(self.BRAINKEY, self.CHAIN_ID, 0, "owner")
+        s1 = derive_pq_seeds(self.BRAINKEY, self.CHAIN_ID, 1, "owner")
+        self.assertNotEqual(s0.mldsa_seed, s1.mldsa_seed)
+        self.assertNotEqual(s0.mlkem_seed, s1.mlkem_seed)
+
+    def test_seed_separation_by_chain_id(self):
+        """Different chain IDs produce different seeds."""
+        s_main = derive_pq_seeds(self.BRAINKEY, b"mainnet", 0, "owner")
+        s_test = derive_pq_seeds(self.BRAINKEY, b"testnet", 0, "owner")
+        self.assertNotEqual(s_main.mldsa_seed, s_test.mldsa_seed)
+        self.assertNotEqual(s_main.mlkem_seed, s_test.mlkem_seed)
