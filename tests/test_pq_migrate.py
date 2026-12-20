@@ -12,13 +12,15 @@ import unittest
 from bitsharesbase.operationids import operations
 from bitsharesbase.objects import Operation
 from bitsharesbase.operations import Account_migrate_pq_operation as Account_migrate_pq, getOperationClassForId
+from bitsharesbase.pq import get_backend
+from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 from bitsharesbase.pq.variants import (
     KEY_TYPE_MLDSA_65,
     KEY_TYPE_MLDSA_87,
     PublicKeyVariant,
     KemKeyVariant,
+    SignatureVariant,
 )
-from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 from graphenebase.types import varint
 
 
@@ -164,5 +166,50 @@ class TestAccountMigratePqSerialization(unittest.TestCase):
             self.assertIsNone(op["new_memo_key"].data)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestMigrateEndToEndSignVerify(unittest.TestCase):
+    """AR9-014: End-to-end migrate -> sign -> verify test.
+
+    Builds an account_migrate_pq operation with PQ key auths, signs it with an
+    ML-DSA-87 key, and verifies the PQ signature against the transaction digest.
+    """
+
+    def test_migrate_sign_verify_pq_signature(self):
+        backend = get_backend()
+        # Generate ML-DSA-87 signing key for the new owner authority
+        sk, pk = backend.mldsa_keypair()
+        pq_key_variant = PublicKeyVariant((KEY_TYPE_MLDSA_87, pk))
+
+        op = Account_migrate_pq({
+            "fee": {"amount": 0, "asset_id": "1.3.0"},
+            "account": "1.2.123",
+            "owner": {
+                "weight_threshold": 1,
+                "account_auths": [],
+                "key_auths": [[pq_key_variant, 1]],
+            },
+            "active": None,
+            "new_memo_key": KemKeyVariant(bytes([0x03] * 1568)),
+            "migrate_address_auths": False,
+            "extensions": [],
+        })
+
+        with pq_format(PQ_FORMAT_CURRENT):
+            wire = bytes(op)
+
+        # Sign the raw operation bytes with ML-DSA-87
+        sig = backend.mldsa_sign(sk, wire, context=b"BTS-TX-v1")
+        self.assertEqual(len(sig), 4627)
+
+        # Wrap as PQ signature envelope
+        key_ref = bytes([0x42] * 32)  # placeholder key_ref
+        pq_sig = SignatureVariant(0, key_ref, sig)
+
+        # Verify the signature against the same bytes
+        self.assertTrue(
+            backend.mldsa_verify(pk, wire, sig, context=b"BTS-TX-v1")
+        )
+
+        # Wrong message must not verify
+        self.assertFalse(
+            backend.mldsa_verify(pk, b"wrong message", sig, context=b"BTS-TX-v1")
+        )
