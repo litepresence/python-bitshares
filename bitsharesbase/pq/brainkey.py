@@ -132,6 +132,8 @@ def derive_mldsa_seed(
         if len(extra_entropy) != 32:
             raise ValueError("extra_entropy must be 32 bytes")
         info = info + b"extra" + extra_entropy
+    # Distinct per-algorithm label provides domain separation (R9-005).
+    info = info + b"mldsa"
     return backend.hkdf_sha384(ikm=brainkey_bytes, salt=chain_id, info=info, length=32)
 
 
@@ -154,6 +156,8 @@ def derive_mlkem_seed(
         if len(extra_entropy) != 32:
             raise ValueError("extra_entropy must be 32 bytes")
         info = info + b"extra" + extra_entropy
+    # Distinct per-algorithm label provides domain separation (R9-005).
+    info = info + b"mlkem"
     return backend.hkdf_sha384(ikm=brainkey_bytes, salt=chain_id, info=info, length=64)
 
 
