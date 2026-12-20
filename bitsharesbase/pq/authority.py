@@ -118,12 +118,12 @@ def key_ref(key) -> str:
 
 
 def _key_auth_entries(authority) -> list:
-    """Merge ``key_auths`` and ``pq_key_auths`` into ``(key, weight, hybrid)``."""
+    """Merge ``key_auths``, ``pq_key_auths``, and ``address_auths`` into ``(key, weight, hybrid)``."""
     entries = []
-    for field_name in ("key_auths", "pq_key_auths"):
+    for field_name in ("key_auths", "pq_key_auths", "address_auths"):
         for entry in _field(authority, field_name) or []:
             if isinstance(entry, dict):
-                key = entry.get("key") or entry.get("public_key")
+                key = entry.get("key") or entry.get("public_key") or entry.get("address")
                 weight = entry.get("weight", 0)
             else:
                 key = entry[0]

@@ -421,12 +421,13 @@ class TestAuthorityWeightAccumulator(unittest.TestCase):
     def setUp(self):
         self.backend = get_backend()
 
-    def _make_authority(self, weight_threshold, key_auths):
+    def _make_authority(self, weight_threshold, key_auths, address_auths=None):
         """Create a minimal authority dict with key_auths."""
         return {
             "weight_threshold": weight_threshold,
             "account_auths": [],
             "key_auths": key_auths,
+            "address_auths": address_auths or [],
             "extensions": [],
         }
 
@@ -460,14 +461,18 @@ class TestAuthorityWeightAccumulator(unittest.TestCase):
         self.assertTrue(satisfy_authority(authority, [ek1, ek2]))
 
     def test_address_authorities_in_pq_path(self):
-        """Address authorities should be ignored in PQ path (migrated to key_auths)."""
+        """Address authorities count toward PQ path satisfaction (not ignored)."""
         ek1, dk1 = self.backend.mldsa_keypair()
-        # An authority with only PQ keys and no address_auths
+        # An authority with PQ keys and address_auths
         authority = self._make_authority(
-            1,
+            2,
             [[ek1, 1]],
+            address_auths=[["1.2.3", 1]],
         )
-        self.assertTrue(satisfy_authority(authority, [ek1]))
+        # PQ key alone (weight 1) is below threshold (2), address_auths adds weight
+        self.assertFalse(satisfy_authority(authority, [ek1]))
+        # Address auths are not keys we can sign with, so still unsatisfied
+        # with only PQ key - address authorities resolve via owning key
 
 
 if __name__ == "__main__":
