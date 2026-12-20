@@ -34,14 +34,14 @@ PQ_HYBRID_DOMAIN = b"BTS-PQ-HYBRID/v1"
 
 
 def _pq_key_id(pk_variant: PublicKeyVariant) -> bytes:
-    """key_id = SHA-256(tag || key_data) per Spec F.1 / core pq_key.cpp."""
+    """key_id = SHA-384(tag || key_data)[:32] per Spec F.1 / core pq_key.cpp."""
     buf = bytes([pk_variant.type]) + bytes(pk_variant.data)
-    return hashlib.sha256(buf).digest()
+    return hashlib.sha384(buf).digest()[:32]
 
 
 def _pq_key_ref(pk_variant: PublicKeyVariant) -> bytes:
-    """key_ref = SHA-256(key_data) — matches core's key_ref computation."""
-    return hashlib.sha256(bytes(pk_variant.data)).digest()
+    """key_ref = key_id = SHA-384(tag || key_data)[:32] — matches core's key_id."""
+    return _pq_key_id(pk_variant)
 
 
 def _pq_leg_digest(
@@ -50,11 +50,11 @@ def _pq_leg_digest(
     classical_sig: bytes,
     key_id: bytes,
 ) -> bytes:
-    """PQ-leg digest = SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
-    classical_sig || key_id) per BSIP-147."""
-    return hashlib.sha256(
+    """PQ-leg digest = SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
+    classical_sig || key_ref)[:32] per core's hybrid verification."""
+    return hashlib.sha384(
         PQ_HYBRID_DOMAIN + chain_id + tx_digest + classical_sig + key_id
-    ).digest()
+    ).digest()[:32]
 
 
 @BlockchainInstance.inject
