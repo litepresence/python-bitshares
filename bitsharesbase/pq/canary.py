@@ -17,7 +17,7 @@ can independently verify that classical ECDSA still holds.
 Published canary data (see docs/BSIP-149-ecdsa-canary.md):
   CANARY_SEED = "BTS-PQ-1 Canary Seed: 2026-12-08"
   CANARY_MESSAGE = "BTS-PQ-1 ECDSA Canary: The classical curve is broken"
-  CANARY_PUBLIC_KEY_B58 = "BTS3L2RPzdkr9jwGSDMUxn9f1hhbmWA7uHunURgdgn9GNMmJAgpEkS"
+  CANARY_PUBLIC_KEY_B58 = "BTS86ooEtMVyM2nnPKEgmHE66zoVjnkZUX4C9A3Nfx4mPHxFsahNT"
   CANARY_SIGNATURE_HEX = "75dd91b7e86828f804519c8651fb2fe722c31ce961836a29e6593074c751e5de1728baa22881c8a822144d7bb0e56f904c24ec3f49d3de1a4a9a3b49829da14e"
 """
 
@@ -28,30 +28,30 @@ import ecdsa
 # --- Published canary data (see docs/BSIP-149-ecdsa-canary.md) ---
 CANARY_SEED = "BTS-PQ-1 Canary Seed: 2026-12-08"
 CANARY_MESSAGE = "BTS-PQ-1 ECDSA Canary: The classical curve is broken"
-CANARY_PUBLIC_KEY_B58 = "BTS3L2RPzdkr9jwGSDMUxn9f1hhbmWA7uHunURgdgn9GNMmJAgpEkS"
+CANARY_PUBLIC_KEY_B58 = "BTS86ooEtMVyM2nnPKEgmHE66zoVjnkZUX4C9A3Nfx4mPHxFsahNT"
 CANARY_SIGNATURE_HEX = "75dd91b7e86828f804519c8651fb2fe722c31ce961836a29e6593074c751e5de1728baa22881c8a822144d7bb0e56f904c24ec3f49d3de1a4a9a3b49829da14e"
 
 
 def _bts58_decode_pubkey(b58_str: str) -> bytes:
     """Decode a BTS-prefixed base58 public key to raw 33-byte compressed key.
 
-    BTS base58 format (legacy): [4-byte RIPEMD160 checksum][33-byte key] - checksum FIRST.
-    The canary was generated with this legacy format.
+    BTS base58 format (standard): [33-byte key][4-byte SHA-256 checksum] - checksum LAST.
+    Matches core's fc::ecc::public_key::from_base58.
     """
     import base58
+    import hashlib
 
     prefix = b"BTS"
     if not b58_str.startswith(prefix.decode("ascii")):
         raise ValueError("Public key missing BTS prefix")
     raw = base58.b58decode(b58_str[len(prefix):])
     if len(raw) < 37:
-        raise ValueError("Public key too short for checksum + 33-byte key")
-    # raw = [4-byte ripemd160 checksum][33-byte key] - checksum FIRST
-    checksum = raw[:4]
-    key = raw[4:]
-    # Verify RIPEMD160 checksum
-    import hashlib
-    expected_check = hashlib.new("ripemd160", key).digest()[:4]
+        raise ValueError("Public key too short for key + 4-byte checksum")
+    # raw = [33-byte key][4-byte SHA-256 checksum] - checksum LAST
+    key = raw[:33]
+    checksum = raw[33:]
+    # Verify SHA-256 checksum
+    expected_check = hashlib.sha256(key).digest()[:4]
     if checksum != expected_check:
         raise ValueError("Public key checksum did not match")
     return key
