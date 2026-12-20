@@ -47,7 +47,8 @@ def compute_fingerprint(pq_memo_key) -> str:
     """Short fingerprint derived from a PQ memo key for out-of-band display.
 
     Accepts either a base58-encoded BTSKEM string, a PublicKeyVariant,
-    or a KemKeyVariant instance. Returns the first 8 hex chars of SHA-384(key bytes).
+    or a KemKeyVariant instance. Returns the full 96-hex SHA-384(key bytes)
+    matching core's registry fingerprint format.
     """
     import hashlib
 
@@ -61,7 +62,7 @@ def compute_fingerprint(pq_memo_key) -> str:
         key_bytes = PublicKeyVariant.from_kem_string(pq_memo_key).data
     else:
         key_bytes = PublicKeyVariant.from_public_key_string(pq_memo_key).data
-    return hashlib.sha384(key_bytes).hexdigest()[:8]
+    return hashlib.sha384(key_bytes).hexdigest()
 
 
 def encode_registry_entry(entry: dict) -> bytes:
@@ -201,13 +202,15 @@ class RegistryClient:
 
         Returns a dict with ``account``, ``pq_memo_key``, ``fingerprint``,
         or ``None`` if no entry exists.
+
+        Core's get_registry_entry(account_id_or_name) takes a string, not a dict.
         """
         if not self._api or not hasattr(self._api, self._lookup_method):
             raise RegistryClientError(
                 "chain API does not expose %s" % self._lookup_method
             )
         method = getattr(self._api, self._lookup_method)
-        entry = await method({"account": account})
+        entry = await method(account)
         if not entry:
             return None
         return {
