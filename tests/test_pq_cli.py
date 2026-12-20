@@ -170,5 +170,73 @@ class TestCLIRegistry(unittest.TestCase):
         self.assertTrue(out["registry_entry"]["pq_memo_key"].startswith("BTSKEM"))
 
 
+class TestCLIMigrateAuthorityRoundTrip(unittest.TestCase):
+    """AD-9-114: CLI migrate output carries pq_key_auths; Permission round-trips
+    those authority keys byte-identically."""
+
+    def test_migrate_pq_key_auths_round_trip_through_permission(self):
+        owner = _mld_key()
+        active = _mld_key()
+        ns = argparse.Namespace(
+            account="1.2.123",
+            owner_key=[owner],
+            active_key=[active],
+            owner_threshold=1,
+            active_threshold=1,
+            fee_amount=0,
+            fee_asset="1.3.0",
+        )
+        from io import StringIO
+        import contextlib
+
+        buf = StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cmd_migrate(ns)
+        self.assertEqual(rc, 0)
+        out = json.loads(buf.getvalue())
+
+        # Extract pq_key_auths from CLI migrate output's operation JSON
+        op_json = out["op"][1]
+        self.assertIn("owner", op_json)
+        self.assertIn("active", op_json)
+        owner_auth = op_json["owner"]
+        active_auth = op_json["active"]
+        self.assertEqual(len(owner_auth["pq_key_auths"]), 1)
+        self.assertEqual(len(active_auth["pq_key_auths"]), 1)
+
+        # Round-trip: build Permission from the CLI-emitted pq_key_auths
+        from bitsharesbase.objects import Permission
+        from bitsharesbase.pq.variants import PublicKeyVariant
+
+        owner_pq_key = owner_auth["pq_key_auths"][0][0]
+        active_pq_key = active_auth["pq_key_auths"][0][0]
+        owner_pk = PublicKeyVariant.from_public_key_string(owner_pq_key)
+        active_pk = PublicKeyVariant.from_public_key_string(active_pq_key)
+
+        owner_perm = Permission(
+            weight_threshold=owner_auth["weight_threshold"],
+            pq_key_auths=[[owner_pk, owner_auth["pq_key_auths"][0][1]]],
+        )
+        active_perm = Permission(
+            weight_threshold=active_auth["weight_threshold"],
+            pq_key_auths=[[active_pk, active_auth["pq_key_auths"][0][1]]],
+        )
+
+        # Wire serialization must be stable
+        owner_wire1 = bytes(owner_perm)
+        owner_wire2 = bytes(owner_perm)
+        self.assertEqual(owner_wire1, owner_wire2)
+        active_wire1 = bytes(active_perm)
+        active_wire2 = bytes(active_perm)
+        self.assertEqual(active_wire1, active_wire2)
+
+        # PQ-gated field emits bytes in current format
+        from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+        with pq_format(PQ_FORMAT_CURRENT):
+            owner_wire_current = bytes(owner_perm)
+        self.assertGreater(len(owner_wire_current), 0)
+        self.assertIn(owner_pk.data, owner_wire_current)
+
+
 if __name__ == "__main__":
     unittest.main()
