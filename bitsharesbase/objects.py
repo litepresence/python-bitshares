@@ -109,20 +109,18 @@ class Memo(GrapheneObject):
                     )
                 )
             elif "pq_ciphertext" in kwargs and kwargs["pq_ciphertext"]:
-                # PQ memo path - gated field
-                from .pq.pq_format import pq_format, PQ_FORMAT_CURRENT
-                with pq_format(PQ_FORMAT_CURRENT):
-                    super().__init__(
-                        OrderedDict(
-                            [
-                                ("from", PublicKey(kwargs["from"], prefix=prefix)),
-                                ("to", PublicKey(kwargs["to"], prefix=prefix)),
-                                ("nonce", Uint64(int(kwargs["nonce"]))),
-                                ("message", Bytes(kwargs.get("message", b""))),
-                                ("pq_ciphertext", Optional(Bytes(kwargs["pq_ciphertext"]))),
-                            ]
-                        )
+                # PQ memo path - gated field (PQGatedValue, not Optional)
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("from", PublicKey(kwargs["from"], prefix=prefix)),
+                            ("to", PublicKey(kwargs["to"], prefix=prefix)),
+                            ("nonce", Uint64(int(kwargs["nonce"]))),
+                            ("message", Bytes(kwargs.get("message", b""))),
+                            ("pq_ciphertext", PQGatedValue(Bytes(kwargs["pq_ciphertext"]))),
+                        ]
                     )
+                )
             else:
                 super().__init__(None)
 
@@ -238,6 +236,29 @@ class PQGatedVector(GrapheneObject):
         if hasattr(self._inner_vector, "__json__"):
             return self._inner_vector.__json__()
         return []
+
+
+class PQGatedValue(GrapheneObject):
+    """Wrapper that mirrors fc::raw::pq_gated<optional<T>> for a single value:
+    - In legacy format: emits zero bytes (nothing)
+    - In current format: emits the wrapped value's bytes if present, else nothing
+    """
+
+    def __init__(self, inner_value):
+        self._inner_value = inner_value
+
+    def __bytes__(self):
+        from .pq.pq_format import get_pq_format, PQ_FORMAT_LEGACY
+        if get_pq_format() == PQ_FORMAT_LEGACY or self._inner_value is None:
+            return b""
+        return bytes(self._inner_value)
+
+    def __json__(self):
+        if self._inner_value is None:
+            return None
+        if hasattr(self._inner_value, "__json__"):
+            return self._inner_value.__json__()
+        return self._inner_value
 
 
 class Permission(GrapheneObject):
@@ -416,13 +437,11 @@ class AccountOptions(GrapheneObject):
             pq_protected_profile = None
             if "pq_memo_key" in kwargs and kwargs["pq_memo_key"]:
                 from bitsharesbase.pq.variants import PublicKeyVariant
-                from bitsharesbase.pq.pq_format import pq_format, PQ_FORMAT_CURRENT
-                with pq_format(PQ_FORMAT_CURRENT):
-                    pq_memo_key = Optional(PublicKeyVariant(kwargs["pq_memo_key"]))
+                pq_memo_key = PQGatedValue(PublicKeyVariant(kwargs["pq_memo_key"]))
             if "pq_protected_profile" in kwargs and kwargs["pq_protected_profile"]:
-                from bitsharesbase.pq.pq_format import pq_format, PQ_FORMAT_CURRENT
-                with pq_format(PQ_FORMAT_CURRENT):
-                    pq_protected_profile = Optional(ProtectedProfile(kwargs["pq_protected_profile"]))
+                pq_protected_profile = PQGatedValue(
+                    ProtectedProfile(kwargs["pq_protected_profile"])
+                )
 
             super().__init__(
                 OrderedDict(
