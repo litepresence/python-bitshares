@@ -168,29 +168,28 @@ def derive_pq_seeds(
     chain_id: bytes,
     account_index: int,
     role: str,
-    entropy_floor_bits: Optional[int] = None,
+    entropy_floor_bits: int = 80,
     extra_entropy: Optional[bytes] = None,
 ) -> PQKeySeeds:
     """Derive the deterministic ML-DSA / ML-KEM seeds for a role.
 
-    Optionally enforces an entropy floor on the brainkey (NIST SP 800-63B).
-    If ``entropy_floor_bits`` is provided and the brainkey's estimated entropy
-    is below it, a ``ValueError`` is raised before key derivation.
+    Enforces an entropy floor on the brainkey (NIST SP 800-63B). Default is
+    80 bits (high-value floor). If the brainkey's estimated entropy is below
+    the floor, a ``ValueError`` is raised before key derivation.
 
     If ``extra_entropy`` is provided (32 bytes from CSPRNG), it is mixed into
     the HKDF info as ``role_info || b"extra" || extra_entropy`` (Spec §7.2
     independent entropy path).
     """
-    if entropy_floor_bits is not None:
-        try:
-            brainkey_str = brainkey_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            brainkey_str = brainkey_bytes.decode("latin-1")
-        if not entropy_meets_floor(brainkey_str, entropy_floor_bits):
-            raise ValueError(
-                f"Brainkey entropy below {entropy_floor_bits} bits floor. "
-                "Choose a stronger passphrase."
-            )
+    try:
+        brainkey_str = brainkey_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        brainkey_str = brainkey_bytes.decode("latin-1")
+    if not entropy_meets_floor(brainkey_str, entropy_floor_bits):
+        raise ValueError(
+            f"Brainkey entropy below {entropy_floor_bits} bits floor. "
+            "Choose a stronger passphrase."
+        )
     return PQKeySeeds(
         mldsa_seed=derive_mldsa_seed(
             brainkey_bytes, chain_id, account_index, role, extra_entropy
