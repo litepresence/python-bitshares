@@ -57,16 +57,24 @@ class PQMemoError(Exception):
 
 
 def _context(
-    sender_ek: bytes, recipient_ek: bytes, ciphertext: bytes, hybrid: bool
+    sender_ek: bytes, recipient_ek: bytes, ciphertext: bytes,
+    hybrid: bool, sender_classical_pub: Optional[bytes] = None
 ) -> bytes:
     """Domain-separation context binding both keys and the ciphertext.
 
-    Prevents key-unknown-key-share and re-encapsulation attacks.
+    Prevents key-unknown-key-share and re-encapsulation attacks. Matches core's
+    memo_context which includes sender_classical_pub (33 bytes, zero-filled in
+    pure PQ mode).
     """
     h = hashlib.sha384()
     h.update(b"BTS-PQ-memo-v1" + (b"-hybrid" if hybrid else b"-pq"))
     h.update(sender_ek)
     h.update(recipient_ek)
+    if sender_classical_pub:
+        h.update(sender_classical_pub)
+    elif hybrid:
+        # In hybrid mode, sender_classical_pub is required.
+        raise PQMemoError("sender_classical_pub required for hybrid memos")
     h.update(ciphertext)
     return h.digest()
 
@@ -153,12 +161,14 @@ def encode_memo(
         )
         # Combine ss_classical || ss_pq via HKDF-SHA-384.
         combined = ss_classical + ss_pq
-        context = _context(ek, recipient_ek, ciphertext, hybrid=True)
+        context = _context(ek, recipient_ek, ciphertext, hybrid=True,
+                           sender_classical_pub=classical_pk_bytes)
         key = _derive_key(be, combined, context)
     else:
         # Pure PQ: classical ephemeral key is zero bytes, only ss_pq used.
         classical_pk_bytes = b"\x00" * SECP256K1_PUBKEY_LEN
-        context = _context(ek, recipient_ek, ciphertext, hybrid=False)
+        context = _context(ek, recipient_ek, ciphertext, hybrid=False,
+                           sender_classical_pub=classical_pk_bytes)
         key = _derive_key(be, ss_pq, context)
 
     plaintext = hashlib.sha256(message).digest()[:CHECKSUM_LEN] + message
@@ -247,7 +257,8 @@ def decode_memo_payload(
         )
         # Combine ss_classical || ss_pq via HKDF-SHA-384.
         combined = ss_classical + ss_pq
-        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=True)
+        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=True,
+                           sender_classical_pub=sender_classical_pk)
         key = _derive_key(be, combined, context)
     else:
         # Pure PQ: classical key is zero bytes, only ss_pq used.
@@ -255,7 +266,8 @@ def decode_memo_payload(
             raise PQMemoError(
                 "pure-PQ memo must have zero classical ephemeral key"
             )
-        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=False)
+        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=False,
+                           sender_classical_pub=sender_classical_pk)
         key = _derive_key(be, ss_pq, context)
 
     ct = ciphertext_and_tag[:-AES_GCM_TAG_LEN]
@@ -300,12 +312,14 @@ def encode_memo_dict(
             classical_sk_bytes, recipient_classical_key
         )
         combined = ss_classical + ss_pq
-        context = _context(ek, recipient_ek, ciphertext, hybrid=True)
+        context = _context(ek, recipient_ek, ciphertext, hybrid=True,
+                           sender_classical_pub=classical_pk_bytes)
         key = _derive_key(be, combined, context)
         from_ek = classical_pk_bytes.hex()
     else:
         classical_pk_bytes = b"\x00" * SECP256K1_PUBKEY_LEN
-        context = _context(ek, recipient_ek, ciphertext, hybrid=False)
+        context = _context(ek, recipient_ek, ciphertext, hybrid=False,
+                           sender_classical_pub=classical_pk_bytes)
         key = _derive_key(be, ss_pq, context)
         from_ek = ek.hex()
 
