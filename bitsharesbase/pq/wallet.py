@@ -129,6 +129,13 @@ class WalletV2:
         self._tier = tier
         self._account = account
         self._salt = new_salt(account=account, tier=tier)
+        # Reject caller-supplied params whose tier differs from the requested
+        # tier (AD-9-127): a high-tier wallet must not use light-tier params.
+        if params is not None and params.tier != tier:
+            raise WalletV2Error(
+                "Argon2idParams tier %s does not match requested tier %s"
+                % (params.tier, tier)
+            )
         self._kdf_params = params or Argon2idParams.for_tier(tier)
         kek = derive_wallet_key(
             passphrase, self._salt, params=self._kdf_params, backend=self.be
