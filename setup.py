@@ -8,9 +8,9 @@ __version__ = "0.8.0"
 setup(
     version=__version__,
     install_requires=[
-        "graphenelib>=1.5.0,<2.0.0",
+        "graphenelib==1.5.0",
         "Events==0.3",
-        "cryptography>=46",
+        "cryptography==51.0.1",
     ],
     tests_require=[
         "pytest",
