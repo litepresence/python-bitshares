@@ -36,13 +36,13 @@ so any wallet that implements BSIP-138 derives identical keys.
 ## 3. Variant key types and base58 encoding
 
 Keys are versioned variants (BSIP-137, S-1/S-2). The wire format is
-`[varint type][varint length][raw data]`:
+`[uint8 tag][raw data]` (exact-size, no length prefix):
 
 | Tag | Type | Raw size | Base58 prefix | Checksum |
 |-----|------|----------|---------------|----------|
-| 0   | legacy secp256k1 | 33 B | BTS | RIPEMD-160 |
-| 1   | ML-DSA-87 | 2592 B | BTSMLD | SHA-384 |
-| 2   | ML-DSA-65 | 1952 B | BTSMLD | SHA-384 |
+| 0   | legacy secp256k1 | 33 B | BTS | SHA-256 |
+| 0   | ML-DSA-87 | 2592 B | BTSMLD | SHA-384 |
+| 1   | ML-DSA-65 | 1952 B | BTSMLD | SHA-384 |
 | 4   | SHA-256 commitment | 32 B | BTSMLD | SHA-384 |
 
 ML-KEM encapsulation (memo) keys use the `BTSKEM` prefix with a SHA-384
