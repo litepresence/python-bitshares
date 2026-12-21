@@ -169,6 +169,18 @@ class TestWalletV2(unittest.TestCase):
         with self.assertRaises(ValueError):
             WalletV2.create("correct passphrase", path=path, tier="medium")
 
+    def test_sdk_wallet_create_v2_high_tier(self):
+        """W2-02: SDK Wallet.create_v2 creates a 256 MiB Argon2id wallet."""
+        from bitshares.wallet import Wallet
+
+        w = Wallet.create_v2(
+            "correct passphrase", account="alice", tier="high"
+        )
+        self.assertEqual(w.tier, "high")
+        self.assertEqual(w._kdf_params.memory_cost, 262144)
+        self.assertEqual(w._kdf_params.time_cost, 3)
+        self.assertEqual(w._kdf_params.parallelism, 1)
+
 
 class TestWalletV2ImportV1(unittest.TestCase):
     def test_import_v1_from_mock_store(self):
