@@ -18,38 +18,44 @@ from bitsharesbase.pq.registry_client import (
     RegistryClient,
     RegistryClientError,
     compute_fingerprint,
+    compute_key_id,
     decode_registry_entry,
     encode_registry_custom_op_data,
     encode_registry_entry,
     parse_registry_data,
 )
-from bitsharesbase.pq.variants import PublicKeyVariant
+from bitsharesbase.pq.variants import KemKeyVariant, PublicKeyVariant
 
 
 class TestRegistryClientFingerprint(unittest.TestCase):
     """Fingerprint computation matches JS computeFingerprint."""
 
     def test_fingerprint_from_base58_string(self):
-        # Use a deterministic test key for reproducible fingerprint
-        import os
-        test_key = bytes([0x42] * 1568)  # Deterministic 1568-byte key
+        # Core stores the full 96-hex SHA-384 fingerprint over the key bytes.
+        test_key = bytes([0x42] * 1568)
         pk = PublicKeyVariant.from_kem_public_key(test_key)
         key_str = pk.to_kem_string()
         fp = compute_fingerprint(key_str)
-        expected_fp = hashlib.sha384(test_key).hexdigest()[:8]
+        expected_fp = hashlib.sha384(test_key).hexdigest()
         self.assertEqual(fp, expected_fp)
-        self.assertEqual(len(fp), 8)
+        self.assertEqual(len(fp), 96)
 
     def test_fingerprint_from_public_key_variant(self):
-        import os
         test_key = bytes([0x42] * 1568)
         pk = PublicKeyVariant.from_kem_public_key(test_key)
         key_str = pk.to_kem_string()
         fp1 = compute_fingerprint(key_str)
         fp2 = compute_fingerprint(pk)
-        expected_fp = hashlib.sha384(test_key).hexdigest()[:8]
+        expected_fp = hashlib.sha384(test_key).hexdigest()
         self.assertEqual(fp1, fp2)
         self.assertEqual(fp1, expected_fp)
+
+    def test_key_id_matches_core_kem_key_id(self):
+        key_bytes = bytes([0x42] * 1568)
+        key_str = KemKeyVariant(key_bytes).to_kem_string()
+        expected = hashlib.sha384(b"\x00" + key_bytes).digest()[:32].hex()
+        self.assertEqual(compute_key_id(key_str), expected)
+        self.assertEqual(len(compute_key_id(key_str)), 64)
 
 
 class TestRegistryEntryEncodeDecode(unittest.TestCase):
@@ -58,18 +64,22 @@ class TestRegistryEntryEncodeDecode(unittest.TestCase):
     def test_encode_decode_round_trip(self):
         entry = {
             "account": "1.2.123",
-            "pq_memo_key": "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",
+            "pq_memo_key": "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",
             "fingerprint": "abcd1234",
             "witness_quorum": ["1.2.1", "1.2.2"],
         }
         encoded = encode_registry_entry(entry)
         self.assertIsInstance(encoded, bytes)
         decoded = decode_registry_entry(encoded)
-        self.assertEqual(decoded, entry)
+        self.assertEqual(decoded["account"], entry["account"])
+        self.assertEqual(decoded["pq_memo_key"], entry["pq_memo_key"])
+        self.assertEqual(decoded["fingerprint"], entry["fingerprint"])
+        self.assertEqual(decoded["witness_quorum"], entry["witness_quorum"])
+        self.assertEqual(decoded["key_id"], compute_key_id(entry["pq_memo_key"]))
 
     def test_encode_missing_account(self):
         with self.assertRaises(RegistryClientError):
-            encode_registry_entry({"pq_memo_key": "BTSKEMabc"})
+            encode_registry_entry({"pq_memo_key": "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"})
 
     def test_encode_missing_key(self):
         with self.assertRaises(RegistryClientError):
@@ -88,7 +98,7 @@ class TestRegistryEntryEncodeDecode(unittest.TestCase):
             decode_registry_entry(b'{"account": "1.2.123"}')
 
     def test_decode_string_input(self):
-        entry = {"account": "1.2.123", "pq_memo_key": "BTSKEMabc"}
+        entry = {"account": "1.2.123", "pq_memo_key": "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"}
         encoded = encode_registry_entry(entry)
         # Also works with string input
         decoded = decode_registry_entry(encoded.decode("utf-8"))
@@ -101,7 +111,7 @@ class TestRegistryCustomOpData(unittest.TestCase):
     def test_encode_decode_round_trip(self):
         entry = {
             "account": "1.2.123",
-            "pq_memo_key": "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",
+            "pq_memo_key": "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",
             "fingerprint": "abcd1234",
         }
         op_data = encode_registry_custom_op_data("1.2.123", entry, 42)
@@ -129,10 +139,79 @@ class TestRegistryClientNoApi(unittest.TestCase):
         client = RegistryClient(None)
         entry = {
             "account": "1.2.123",
-            "pq_memo_key": "BTSKEMabc",
+            "pq_memo_key": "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",
         }
         with self.assertRaises(RegistryClientError):
             client.publish_entry("1.2.123", entry)
+
+
+class TestRegistryCustodyBinding(unittest.TestCase):
+    """AR9-017: bind registry entries to account + key_id."""
+
+    def setUp(self):
+        self.key_bytes = bytes([0x42] * 1568)
+        self.key_str = KemKeyVariant(self.key_bytes).to_kem_string()
+        self.entry = {"account": "1.2.123", "pq_memo_key": self.key_str}
+
+    def test_encode_includes_key_id_and_rejects_mismatch(self):
+        encoded = encode_registry_entry(self.entry)
+        self.assertIn(b'"key_id"', encoded)
+        bad = dict(self.entry, key_id="00" * 32)
+        with self.assertRaises(RegistryClientError):
+            encode_registry_entry(bad)
+
+    def test_decode_rejects_key_id_mismatch(self):
+        import json
+
+        payload = json.dumps(
+            dict(self.entry, key_id="ff" * 32)
+        ).encode("utf-8")
+        with self.assertRaises(RegistryClientError):
+            decode_registry_entry(payload)
+
+    def test_publish_entry_binds_account_to_payer(self):
+        client = RegistryClient(None, {"op_id": 65000})
+        with self.assertRaises(RegistryClientError):
+            client.publish_entry("1.2.999", self.entry)
+        op = client.publish_entry("1.2.123", self.entry)
+        self.assertEqual(op["payer"], "1.2.123")
+        self.assertEqual(op["required_auths"], ["1.2.123"])
+
+    def test_get_memo_key_awaits_and_returns_key_id(self):
+        import asyncio
+
+        key_str = self.key_str
+        fingerprint = compute_fingerprint(key_str)
+
+        class Api:
+            async def get_registry_entry(self, account):
+                return {
+                    "account": account,
+                    "pq_memo_key": key_str,
+                    "fingerprint": fingerprint,
+                }
+
+        client = RegistryClient(Api())
+        result = asyncio.run(client.get_memo_key("1.2.123"))
+        self.assertEqual(result["account"], "1.2.123")
+        self.assertEqual(result["pq_memo_key"], self.key_str)
+        self.assertEqual(result["key_id"], compute_key_id(self.key_str))
+
+    def test_get_memo_key_rejects_account_mismatch(self):
+        import asyncio
+
+        key_str = self.key_str
+
+        class Api:
+            async def get_registry_entry(self, account):
+                return {
+                    "account": "1.2.999",
+                    "pq_memo_key": key_str,
+                }
+
+        client = RegistryClient(Api())
+        with self.assertRaises(RegistryClientError):
+            asyncio.run(client.get_memo_key("1.2.123"))
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from bitsharesbase.pq.variants import PublicKeyVariant, KemKeyVariant
 __all__ = [
     "RegistryClientError",
     "compute_fingerprint",
+    "compute_key_id",
     "encode_registry_entry",
     "decode_registry_entry",
     "encode_registry_custom_op_data",
@@ -43,26 +44,50 @@ class RegistryClientError(Exception):
     """Raised on registry client errors."""
 
 
-def compute_fingerprint(pq_memo_key) -> str:
-    """Short fingerprint derived from a PQ memo key for out-of-band display.
+def _kem_key_bytes(pq_memo_key) -> bytes:
+    """Return the raw 1568-byte ML-KEM encapsulation key bytes."""
+    if isinstance(pq_memo_key, KemKeyVariant):
+        return pq_memo_key.data
+    if isinstance(pq_memo_key, PublicKeyVariant):
+        if pq_memo_key.type != 0xFF or len(pq_memo_key.data) != 1568:
+            raise RegistryClientError(
+                "pq_memo_key must be an ML-KEM-1024 encapsulation key (1568 bytes)"
+            )
+        return pq_memo_key.data
+    if isinstance(pq_memo_key, str):
+        if pq_memo_key.startswith("BTSKEM"):
+            try:
+                return KemKeyVariant.from_kem_string(pq_memo_key).data
+            except ValueError:
+                # Older Python helper encoded the BTSKEM sentinel tag 0xFF.
+                return PublicKeyVariant.from_kem_string(pq_memo_key).data
+        raise RegistryClientError("pq_memo_key must use the BTSKEM prefix")
+    raise RegistryClientError("pq_memo_key must be a BTSKEM string or KEM key")
 
-    Accepts either a base58-encoded BTSKEM string, a PublicKeyVariant,
-    or a KemKeyVariant instance. Returns the full 96-hex SHA-384(key bytes)
-    matching core's registry fingerprint format.
+
+def compute_fingerprint(pq_memo_key) -> str:
+    """Full 96-hex SHA-384 fingerprint over the ML-KEM key bytes.
+
+    Matches core ``registry_object.fingerprint`` (account_evaluator.cpp
+    computes SHA-384 over the raw key bytes and stores all 96 hex chars).
     """
     import hashlib
 
-    if isinstance(pq_memo_key, KemKeyVariant):
-        key_bytes = pq_memo_key.data
-    elif isinstance(pq_memo_key, PublicKeyVariant):
-        key_bytes = pq_memo_key.data
-    elif isinstance(pq_memo_key, str) and pq_memo_key.startswith("BTSKEM"):
-        # ML-KEM memo keys live in their own namespace; from_public_key_string
-        # deliberately rejects BTSKEM.
-        key_bytes = PublicKeyVariant.from_kem_string(pq_memo_key).data
-    else:
-        key_bytes = PublicKeyVariant.from_public_key_string(pq_memo_key).data
+    key_bytes = _kem_key_bytes(pq_memo_key)
     return hashlib.sha384(key_bytes).hexdigest()
+
+
+def compute_key_id(pq_memo_key) -> str:
+    """Return the 64-hex key id bound into the registry entry.
+
+    Matches core ``pq_kem_key_type::key_id()`` = SHA-384(tag 0x00 || data)[:32]
+    (pq_key.cpp / BSIP-151). Binding the entry to this key_id prevents a
+    registry lookup from silently substituting another key for the account.
+    """
+    import hashlib
+
+    key_bytes = _kem_key_bytes(pq_memo_key)
+    return hashlib.sha384(b"\x00" + key_bytes).digest()[:32].hex()
 
 
 def encode_registry_entry(entry: dict) -> bytes:
@@ -89,11 +114,19 @@ def encode_registry_entry(entry: dict) -> bytes:
     if not pq_memo_key.startswith("BTSKEM"):
         raise RegistryClientError("pq_memo_key must use the BTSKEM prefix")
 
+    key_id = compute_key_id(pq_memo_key)
+    supplied_key_id = entry.get("key_id")
+    if supplied_key_id is not None and supplied_key_id != key_id:
+        raise RegistryClientError(
+            "registry entry key_id does not match pq_memo_key"
+        )
+
     data = {
         "account": account,
         "pq_memo_key": pq_memo_key,
         "fingerprint": entry.get("fingerprint") or "",
         "witness_quorum": entry.get("witness_quorum") or [],
+        "key_id": key_id,
     }
     return json.dumps(data, separators=(",", ":")).encode("utf-8")
 
@@ -127,11 +160,23 @@ def decode_registry_entry(data: bytes) -> dict:
             "invalid registry entry: missing account or pq_memo_key"
         )
 
+    pq_memo_key = obj["pq_memo_key"]
+    if not isinstance(pq_memo_key, str) or not pq_memo_key.startswith("BTSKEM"):
+        raise RegistryClientError(
+            "invalid registry entry: pq_memo_key must use the BTSKEM prefix"
+        )
+    key_id = compute_key_id(pq_memo_key)
+    if obj.get("key_id") is not None and obj["key_id"] != key_id:
+        raise RegistryClientError(
+            "invalid registry entry: key_id does not match pq_memo_key"
+        )
+
     return {
         "account": obj["account"],
-        "pq_memo_key": obj["pq_memo_key"],
+        "pq_memo_key": pq_memo_key,
         "fingerprint": obj.get("fingerprint") or "",
         "witness_quorum": obj.get("witness_quorum") or [],
+        "key_id": key_id,
     }
 
 
@@ -153,6 +198,10 @@ def encode_registry_custom_op_data(payer: str, entry: dict, op_id: int) -> dict:
         Fields suitable for constructing a ``Custom`` operation:
         ``fee``, ``payer``, ``required_auths``, ``id``, ``data`` (bytearray).
     """
+    if entry.get("account") != payer:
+        raise RegistryClientError(
+            "registry entry account must match the paying account"
+        )
     data_bytes = encode_registry_entry(entry)
     return {
         "fee": {"amount": 0, "asset_id": "1.3.0"},
@@ -187,9 +236,9 @@ class RegistryClient:
 
     ``api`` must provide a method to look up a registry entry by account.
     The method name is configurable via ``lookup_method`` (default:
-    ``get_registry_entry``). It receives ``{"account": account}`` and returns
-    the entry object or ``None`` if none exists. This is satisfied by the
-    WP-C8 core indexer API; tests inject a mock.
+    ``get_registry_entry``, a core database_api RPC that takes a string
+    account id or name, not a dict). It returns the entry object or ``None``
+    if none exists. Tests inject a mock.
     """
 
     def __init__(self, api, options: Optional[dict] = None):
@@ -213,10 +262,28 @@ class RegistryClient:
         entry = await method(account)
         if not entry:
             return None
+        returned_account = entry.get("account", account)
+        # Bind the entry to the requested account when the request is an
+        # object id. (A name request resolves to the account id server-side.)
+        if "." in str(account) and str(returned_account) != str(account):
+            raise RegistryClientError(
+                "registry entry account mismatch: requested %s, got %s"
+                % (account, returned_account)
+            )
+        pq_memo_key = entry.get("pq_memo_key") or entry.get("pqMemoKey", "")
+        if not pq_memo_key:
+            raise RegistryClientError("registry entry missing pq_memo_key")
+        key_id = compute_key_id(pq_memo_key)
+        supplied_key_id = entry.get("key_id")
+        if supplied_key_id is not None and supplied_key_id != key_id:
+            raise RegistryClientError(
+                "registry entry key_id does not match pq_memo_key"
+            )
         return {
-            "account": entry.get("account", account),
-            "pq_memo_key": entry.get("pq_memo_key") or entry.get("pqMemoKey", ""),
+            "account": returned_account,
+            "pq_memo_key": pq_memo_key,
             "fingerprint": entry.get("fingerprint") or "",
+            "key_id": key_id,
         }
 
     def publish_entry(self, payer: str, entry: dict) -> dict:

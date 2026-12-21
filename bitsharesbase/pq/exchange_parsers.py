@@ -23,8 +23,12 @@ from typing import Optional
 from ..account import PublicKey as LegacyPublicKey
 from ..memo import decode_memo
 from .memo import encode_memo, decode_memo_payload
-from .variants import PublicKeyVariant, SignatureVariant
-from .registry_client import RegistryClient, encode_registry_custom_op_data
+from .variants import PublicKeyVariant, KemKeyVariant, SignatureVariant
+from .registry_client import (
+    RegistryClient,
+    RegistryClientError,
+    encode_registry_custom_op_data,
+)
 
 
 @dataclass
@@ -54,6 +58,7 @@ class WithdrawalRequest:
     memo_key: Optional[str] = None  # destination PQ memo key
     authority: Optional[dict] = None  # PQ authority dict
     fee: int = 0
+    encrypted_memo: Optional[bytes] = None  # canonical PQ memo payload
 
 
 class DepositParser:
@@ -67,7 +72,7 @@ class DepositParser:
     def __init__(self, registry_client: Optional[RegistryClient] = None):
         self.registry_client = registry_client
 
-    def parse_deposit(
+    async def parse_deposit(
         self, operation: dict, block_num: int, trx_id: str
     ) -> ParsedDeposit:
         """Parse a transfer operation into a deposit record."""
@@ -88,17 +93,23 @@ class DepositParser:
             from_key = memo_data.get("from")
             if from_key:
                 try:
-                    pk = PublicKeyVariant(from_key)
-                    if pk.which() != 0:
-                        # PQ key - try registry lookup
-                        memo_key = str(pk)
+                    if isinstance(from_key, str) and from_key.startswith("BTSKEM"):
+                        pk = KemKeyVariant.from_kem_string(from_key)
+                        signature_variant = 0xFF
+                    elif isinstance(from_key, str):
+                        pk = PublicKeyVariant.from_public_key_string(from_key)
                         signature_variant = pk.which()
+                    else:
+                        pk = PublicKeyVariant(from_key)
+                        signature_variant = pk.which()
+                    if signature_variant != 0:
+                        memo_key = from_key
                         if self.registry_client:
-                            resolved = self.registry_client.get_memo_key(
+                            resolved = await self.registry_client.get_memo_key(
                                 memo_data.get("from_account", to_account)
                             )
                             if resolved:
-                                memo_key = resolved.get("pqMemoKey", memo_key)
+                                memo_key = resolved.get("pq_memo_key", memo_key)
                 except Exception:
                     # Legacy key, keep as-is
                     memo_key = from_key
@@ -115,9 +126,9 @@ class DepositParser:
             trx_id=trx_id,
         )
 
-    def parse_deposit_from_blockchain(self, deposit_data: dict) -> ParsedDeposit:
+    async def parse_deposit_from_blockchain(self, deposit_data: dict) -> ParsedDeposit:
         """Parse a raw blockchain deposit notification."""
-        return self.parse_deposit(
+        return await self.parse_deposit(
             operation=deposit_data.get("operation", {}),
             block_num=deposit_data.get("block_num", 0),
             trx_id=deposit_data.get("trx_id", ""),
@@ -135,7 +146,7 @@ class WithdrawalBuilder:
     def __init__(self, registry_client: Optional[RegistryClient] = None):
         self.registry_client = registry_client
 
-    def build_withdrawal(
+    async def build_withdrawal(
         self,
         from_account: str,
         to_account: str,
@@ -146,24 +157,47 @@ class WithdrawalBuilder:
         authority: Optional[dict] = None,
         fee: int = 0,
     ) -> WithdrawalRequest:
-        """Build a withdrawal request with optional PQ memo."""
-        # Resolve PQ memo key from registry if not provided
-        if memo_key is None and self.registry_client:
-            resolved = self.registry_client.get_memo_key(to_account)
-            if resolved:
-                memo_key = resolved.get("pqMemoKey")
+        """Build a withdrawal request with optional PQ memo.
 
-        # Encrypt PQ memo if memo and key are provided
+        Fail-closed: when ``memo`` is requested, a PQ memo key is required
+        (either supplied or resolved from the registry) and encryption errors
+        raise ``RegistryClientError``. The builder never downgrades to a
+        plaintext memo.
+        """
+        # Resolve PQ memo key from registry if not provided (await the async lookup).
+        if memo_key is None and self.registry_client:
+            resolved = await self.registry_client.get_memo_key(to_account)
+            if resolved:
+                memo_key = resolved.get("pq_memo_key")
+
         encrypted_memo = None
-        if memo and memo_key:
-            try:
-                encrypted_memo = encode_memo(
-                    recipient_ek=bytes.fromhex(memo_key.replace("BTSKEM", "")),
-                    message=memo.encode("utf-8"),
+        if memo:
+            if not memo_key:
+                raise RegistryClientError(
+                    "no PQ memo key for recipient %s; refusing plaintext memo fallback"
+                    % (to_account,)
                 )
-            except Exception:
-                # Fall back to plaintext memo
-                encrypted_memo = memo.encode("utf-8")
+            try:
+                if memo_key.startswith("BTSKEM"):
+                    recipient_ek = KemKeyVariant.from_kem_string(memo_key).data
+                else:
+                    raise RegistryClientError(
+                        "PQ memo key must use the BTSKEM prefix"
+                    )
+                from .pq_format import PQ_FORMAT_CURRENT, pq_format
+
+                with pq_format(PQ_FORMAT_CURRENT):
+                    encrypted_memo = encode_memo(
+                        recipient_ek=recipient_ek,
+                        message=memo.encode("utf-8"),
+                    )
+            except RegistryClientError:
+                raise
+            except Exception as exc:
+                raise RegistryClientError(
+                    "PQ memo encryption failed; refusing plaintext memo fallback: %s"
+                    % (exc,)
+                ) from exc
 
         return WithdrawalRequest(
             from_account=from_account,
@@ -174,6 +208,7 @@ class WithdrawalBuilder:
             memo_key=memo_key,
             authority=authority,
             fee=fee,
+            encrypted_memo=encrypted_memo,
         )
 
     def to_transaction_dict(
@@ -199,11 +234,17 @@ class WithdrawalBuilder:
         }
 
         if withdrawal.memo:
+            if not withdrawal.encrypted_memo:
+                raise RegistryClientError(
+                    "refusing to place plaintext memo in transaction; "
+                    "PQ encrypted payload is required"
+                )
             tx["operations"][0][1]["memo"] = {
                 "from": withdrawal.from_account,
                 "to": withdrawal.to_account,
                 "nonce": 0,
-                "message": withdrawal.memo,
+                "message": "",
+                "pq_ciphertext": withdrawal.encrypted_memo.hex(),
             }
 
         return tx

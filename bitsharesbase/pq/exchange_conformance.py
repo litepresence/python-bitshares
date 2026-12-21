@@ -17,6 +17,7 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from dataclasses import dataclass, field
@@ -100,16 +101,19 @@ class ExchangeConformanceRunner:
 
     def run_all(self) -> ConformanceSuite:
         """Run all conformance tests."""
-        self.test_deposit_parsing_legacy_key()
-        self.test_deposit_parsing_pq_key()
-        self.test_withdrawal_building_legacy()
-        self.test_withdrawal_building_pq_memo()
-        self.test_pq_memo_round_trip()
-        self.test_registry_resolution()
-        self.test_account_migrate_pq_flow()
+        asyncio.run(self._run_all_async())
         return self.suite
 
-    def test_deposit_parsing_legacy_key(self) -> None:
+    async def _run_all_async(self) -> None:
+        await self.test_deposit_parsing_legacy_key()
+        await self.test_deposit_parsing_pq_key()
+        await self.test_withdrawal_building_legacy()
+        await self.test_withdrawal_building_pq_memo()
+        await self.test_pq_memo_round_trip()
+        await self.test_registry_resolution()
+        await self.test_account_migrate_pq_flow()
+
+    async def test_deposit_parsing_legacy_key(self) -> None:
         """Test parsing a deposit with a legacy secp256k1 memo key."""
         result = ConformanceResult(test_name="deposit_parsing_legacy_key")
         try:
@@ -123,7 +127,7 @@ class ExchangeConformanceRunner:
                     "message": "Deposit for order #12345",
                 },
             }
-            deposit = self.deposit_parser.parse_deposit(op, 12345, "abc123")
+            deposit = await self.deposit_parser.parse_deposit(op, 12345, "abc123")
             if deposit.account == "exchange-hot-wallet" and deposit.amount == 1000000:
                 result.passed = True
             else:
@@ -133,7 +137,7 @@ class ExchangeConformanceRunner:
             result.error_message = str(exc)
         self.suite.results.append(result)
 
-    def test_deposit_parsing_pq_key(self) -> None:
+    async def test_deposit_parsing_pq_key(self) -> None:
         """Test parsing a deposit with a PQ ML-DSA-87 memo key."""
         result = ConformanceResult(test_name="deposit_parsing_pq_key")
         try:
@@ -147,7 +151,7 @@ class ExchangeConformanceRunner:
                     "message": "PQ deposit",
                 },
             }
-            deposit = self.deposit_parser.parse_deposit(op, 12346, "def456")
+            deposit = await self.deposit_parser.parse_deposit(op, 12346, "def456")
             if deposit.account == "exchange-hot-wallet":
                 result.passed = True
             else:
@@ -156,11 +160,11 @@ class ExchangeConformanceRunner:
             result.error_message = str(exc)
         self.suite.results.append(result)
 
-    def test_withdrawal_building_legacy(self) -> None:
+    async def test_withdrawal_building_legacy(self) -> None:
         """Test building a withdrawal with legacy key (no PQ memo)."""
         result = ConformanceResult(test_name="withdrawal_building_legacy")
         try:
-            withdrawal = self.withdrawal_builder.build_withdrawal(
+            withdrawal = await self.withdrawal_builder.build_withdrawal(
                 from_account="exchange-hot-wallet",
                 to_account="user-account",
                 amount=500000,
@@ -177,17 +181,22 @@ class ExchangeConformanceRunner:
             result.error_message = str(exc)
         self.suite.results.append(result)
 
-    def test_withdrawal_building_pq_memo(self) -> None:
+    async def test_withdrawal_building_pq_memo(self) -> None:
         """Test building a withdrawal with PQ memo encryption."""
         result = ConformanceResult(test_name="withdrawal_building_pq_memo")
         try:
-            withdrawal = self.withdrawal_builder.build_withdrawal(
+            from .registry import get_backend
+            from .variants import KemKeyVariant
+
+            ek, _dk = get_backend().mlkem_keypair()
+            memo_key = KemKeyVariant(ek).to_kem_string()
+            withdrawal = await self.withdrawal_builder.build_withdrawal(
                 from_account="exchange-hot-wallet",
                 to_account="pq-user",
                 amount=500000,
                 asset="1.3.0",
                 memo="PQ withdrawal for order #99999",
-                memo_key="BTSKEMxxxx...",
+                memo_key=memo_key,
             )
             tx = self.withdrawal_builder.to_transaction_dict(
                 withdrawal, "5K...private_key_wif..."
@@ -200,19 +209,23 @@ class ExchangeConformanceRunner:
             result.error_message = str(exc)
         self.suite.results.append(result)
 
-    def test_pq_memo_round_trip(self) -> None:
+    async def test_pq_memo_round_trip(self) -> None:
         """Test PQ memo encrypt/decrypt round-trip."""
         result = ConformanceResult(test_name="pq_memo_round_trip")
         try:
             from .memo import encode_memo, decode_memo_payload
+            from .pq_format import PQ_FORMAT_CURRENT, pq_format
+            from .registry import get_backend
 
-            memo_key = b"\x01" * 1568  # ML-KEM-1024 encapsulation key
+            backend = get_backend()
+            ek, dk = backend.mlkem_keypair()
             original = "Test PQ memo message"
-            encrypted = encode_memo(
-                recipient_ek=memo_key, message=original.encode("utf-8")
-            )
+            with pq_format(PQ_FORMAT_CURRENT):
+                encrypted = encode_memo(
+                    recipient_ek=ek, message=original.encode("utf-8"), backend=backend
+                )
             decrypted = decode_memo_payload(
-                encrypted, recipient_dk=memo_key, recipient_ek=memo_key
+                encrypted, recipient_dk=dk, recipient_ek=ek, backend=backend
             )
             if decrypted.decode("utf-8") == original:
                 result.passed = True
@@ -222,7 +235,7 @@ class ExchangeConformanceRunner:
             result.error_message = str(exc)
         self.suite.results.append(result)
 
-    def test_registry_resolution(self) -> None:
+    async def test_registry_resolution(self) -> None:
         """Test PQ registry entry resolution via API."""
         result = ConformanceResult(test_name="registry_resolution")
         try:
@@ -231,8 +244,8 @@ class ExchangeConformanceRunner:
                 self.suite.results.append(result)
                 return
 
-            entry = self.registry_client.get_memo_key("test-account")
-            if entry is not None and "pqMemoKey" in entry:
+            entry = await self.registry_client.get_memo_key("test-account")
+            if entry is not None and "pq_memo_key" in entry:
                 result.passed = True
             else:
                 result.error_message = "Registry resolution returned no entry"
@@ -240,7 +253,7 @@ class ExchangeConformanceRunner:
             result.error_message = str(exc)
         self.suite.results.append(result)
 
-    def test_account_migrate_pq_flow(self) -> None:
+    async def test_account_migrate_pq_flow(self) -> None:
         """Test account_migrate_pq operation construction."""
         result = ConformanceResult(test_name="account_migrate_pq_flow")
         try:

@@ -84,155 +84,98 @@ class BitSharesNodeRPC(Api):
         return self.get_objects([o], **kwargs)[0]
 
     # ---- PQ-aware node status queries (Spec v2.0 Sections 4.14 and 13.1) ----
-    # These are forwarded to the node (core exposes them as RPC methods). The
-    # dynamic ``__getattr__`` proxy in the base ``Api`` class would also handle
-    # them, but the explicit stubs below give each call a documented entry point
-    # and a stable signature for client code.
+    # Core exposes get_global_properties, get_block_header,
+    # get_required_signatures_pq, get_potential_signatures_pq,
+    # verify_account_authority_pq and get_pq_migration_stats. The status
+    # helpers below compute locally from those core RPCs; invented RPC names
+    # (get_protection_status, get_scheme_status, get_anchor_status) must never
+    # be sent to a node (AR9-017).
+
+    def _core_rpc(self, name, *args, **kwargs):
+        """Invoke a core database_api RPC through the dynamic proxy."""
+        return Original_Api.__getattr__(self, name)(*args, **kwargs)
 
     def get_protection_status(self, **kwargs):
         """
         Return the current PQ protection status.
 
         Computed locally from ``get_global_properties`` chain parameters
-        (Spec v2.0 Sections 4.14 and 13.1). Falls back to the node RPC if
-        chain parameters are unavailable.
-
-        Indicates whether the connected node enforces PQ authorities, whether
-        the legacy signature sunset is active, and which PQ schemes are
-        enabled/disabled.
-
-        :param kwargs: If ``account`` is provided, uses it as the account
-            object for protected-account status; otherwise uses an empty
-            account (class-level status only).
-        :return: dict with node protection status.
+        (Spec v2.0 Sections 4.14 and 13.1). Raises the RPC error if chain
+        parameters are unavailable; there is no invented node RPC fallback.
         """
-        try:
-            props = self.get_global_properties(**kwargs)
-            chain_params = (
-                props.get("parameters", {}) if isinstance(props, dict) else {}
-            )
-            account = kwargs.get("account")
-            return compute_protection_status(chain_params, account)
-        except Exception:
-            # Fall back to node RPC if local computation is not possible
-            return self.connection.get_protection_status(**kwargs)
+        props = self.get_global_properties(**kwargs)
+        chain_params = (
+            props.get("parameters", {}) if isinstance(props, dict) else {}
+        )
+        account = kwargs.get("account")
+        return compute_protection_status(chain_params, account)
 
     def get_scheme_status(self, **kwargs):
         """
         Return the status of each configured PQ signature/key scheme.
 
         Computed locally from ``get_global_properties`` chain parameters
-        (Spec v2.0 Sections 4.14 and 13.1). Falls back to the node RPC if
-        chain parameters are unavailable.
-
-        Core exposes this as the ``get_scheme_status`` RPC method. The result
-        lists each scheme (ML-DSA-87, ML-DSA-65, SLH-DSA, SHA-256 commitment)
-        with its enabled/disabled state and, where applicable, the authority
-        deadline.
-
-        :return: dict keyed by scheme with per-scheme status.
+        (Spec v2.0 Sections 4.14 and 13.1). Raises the RPC error if chain
+        parameters are unavailable; there is no invented node RPC fallback.
         """
-        try:
-            props = self.get_global_properties(**kwargs)
-            chain_params = (
-                props.get("parameters", {}) if isinstance(props, dict) else {}
-            )
-            return compute_scheme_status(chain_params)
-        except Exception:
-            # Fall back to node RPC if local computation is not possible
-            return self.connection.get_scheme_status(**kwargs)
+        props = self.get_global_properties(**kwargs)
+        chain_params = (
+            props.get("parameters", {}) if isinstance(props, dict) else {}
+        )
+        return compute_scheme_status(chain_params)
 
     def get_anchor_status(self, **kwargs):
         """
         Return the latest canonical state anchor and its verification status.
 
         Computed locally from ``get_block_header`` (Spec v2.0 Section M.6).
-        Falls back to the node RPC if the block header is unavailable.
-
-        Core exposes this as the ``get_anchor_status`` RPC method. The result
-        includes the state hash, anchor block number and whether the anchor
-        verifies against the node's local state.
-
-        :param kwargs: If ``block_header`` is provided, uses it directly;
-            otherwise fetches the current block header from the node.
-        :return: dict with the canonical state anchor and verification flag.
+        Raises if no block header is available; there is no invented node RPC
+        fallback.
         """
         block_header = kwargs.get("block_header")
         block_num = kwargs.get("block_num")
         if block_header is None:
-            try:
-                header = self.get_block_header(**kwargs)
-                if isinstance(header, dict):
-                    block_header = header
-                    block_num = header.get("block_num", block_num)
-            except Exception:
-                block_header = None
-        if block_header is not None:
-            return parse_anchor_status(block_header, block_num)
-        # Fall back to node RPC if local computation is not possible
-        return self.connection.get_anchor_status(**kwargs)
+            header = self.get_block_header(**kwargs)
+            if not isinstance(header, dict):
+                raise ValueError("get_block_header returned no block header")
+            block_header = header
+            block_num = header.get("block_num", block_num)
+        return parse_anchor_status(block_header, block_num)
 
     def get_pq_migration_stats(self, **kwargs):
         """
-        Get PQ migration statistics (Gate G2 metric).
-
-        :return: dict with counts, values, and gate_g2_migrated_value
+        Get PQ migration statistics (Gate G2 metric) from the core RPC.
         """
-        return self.connection.get_pq_migration_stats(**kwargs)
+        return self._core_rpc("get_pq_migration_stats", **kwargs)
 
     def get_required_signatures_pq(self, trx, available_keys, **kwargs):
         """
         Get the subset of available PQ keys that must sign the transaction.
 
-        Computed locally from the account's active authority using
-        ``required_signatures_pq`` (Spec v2.0 Section 13.1). Falls back to the
-        node RPC if the account cannot be fetched.
-
-        :param dict trx: Signed transaction to analyze
-        :param list available_keys: PQ public keys the client can sign with
-        :return: Subset of available_keys that must sign
+        Delegates to core's get_required_signatures_pq(signed_transaction,
+        available_pq_keys) so semantics match the node for the whole
+        transaction, not just an account authority (AR9-017).
         """
-        try:
-            account = self.get_account(trx.get("account", ""), **kwargs)
-            authority = account.get("active", {}) if isinstance(account, dict) else {}
-            return required_signatures_pq(authority, available_keys)
-        except Exception:
-            # Fall back to node RPC if local computation is not possible
-            return self.connection.get_required_signatures_pq(
-                trx, available_keys, **kwargs
-            )
+        return self._core_rpc(
+            "get_required_signatures_pq", trx, available_keys, **kwargs
+        )
 
     def get_potential_signatures_pq(self, trx, **kwargs):
         """
         Get every PQ key that could possibly sign the transaction.
 
-        Computed locally from the account's active authority using
-        ``potential_signatures_pq`` (Spec v2.0 Section 13.1). Falls back to the
-        node RPC if the account cannot be fetched.
-
-        :param dict trx: Signed transaction to analyze
-        :return: List of PQ public keys that could sign
+        Delegates to core's get_potential_signatures_pq(signed_transaction)
+        so semantics match the node (AR9-017).
         """
-        try:
-            account = self.get_account(trx.get("account", ""), **kwargs)
-            authority = account.get("active", {}) if isinstance(account, dict) else {}
-            return potential_signatures_pq(authority)
-        except Exception:
-            # Fall back to node RPC if local computation is not possible
-            return self.connection.get_potential_signatures_pq(trx, **kwargs)
+        return self._core_rpc("get_potential_signatures_pq", trx, **kwargs)
 
     def verify_account_authority_pq(self, account_name_or_id, signers, **kwargs):
         """
         Verify that PQ public keys have enough authority for an account.
 
         Computed locally from ``get_account`` + ``verify_account_authority``
-        (Spec v2.0 Section 13.1). Falls back to the node RPC if the account
-        cannot be fetched.
-
-        :param str account_name_or_id: Name or ID of account to check
-        :param list signers: PQ public keys to verify
-        :return: True if signers have enough authority
-        :rtype: bool
+        (Spec v2.0 Section 13.1). Falls back to core's
+        verify_account_authority_pq RPC if the account cannot be fetched.
         """
         try:
             account = self.get_account(account_name_or_id, **kwargs)
@@ -241,7 +184,6 @@ class BitSharesNodeRPC(Api):
                 signers = [signers]
             return verify_account_authority(authority, signers)
         except Exception:
-            # Fall back to node RPC if local computation is not possible
-            return self.connection.verify_account_authority_pq(
-                account_name_or_id, signers, **kwargs
+            return self._core_rpc(
+                "verify_account_authority_pq", account_name_or_id, signers, **kwargs
             )
