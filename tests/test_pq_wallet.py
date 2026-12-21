@@ -181,6 +181,18 @@ class TestWalletV2(unittest.TestCase):
         self.assertEqual(w._kdf_params.time_cost, 3)
         self.assertEqual(w._kdf_params.parallelism, 1)
 
+    def test_high_tier_account_bound_salt_prefix(self):
+        """W2-03: high tier uses BTS-PQ-HIGH/v1/<account> domain salt."""
+        w = WalletV2.create(
+            "correct passphrase", account="alice", tier="high"
+        )
+        self.assertEqual(w._salt, b"BTS-PQ-HIGH/v1/alice")
+        light = WalletV2.create(
+            "correct passphrase", account="alice", tier="light"
+        )
+        self.assertEqual(light._salt, b"BTS-PQ-LIGHT/v1/alice")
+        self.assertNotEqual(w._salt, light._salt)
+
 
 class TestWalletV2ImportV1(unittest.TestCase):
     def test_import_v1_from_mock_store(self):
