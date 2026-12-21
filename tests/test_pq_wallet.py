@@ -193,6 +193,33 @@ class TestWalletV2(unittest.TestCase):
         self.assertEqual(light._salt, b"BTS-PQ-LIGHT/v1/alice")
         self.assertNotEqual(w._salt, light._salt)
 
+    def test_high_tier_enforces_80_bit_entropy_floor(self):
+        """W2-04: high tier rejects a passphrase below 80 bits at creation."""
+        # 13 lowercase letters: ~61 bits (passes light 60-bit floor, fails high 80-bit).
+        weak_for_high = "abcdefghijklm"
+        light = WalletV2.create(
+            weak_for_high, account="alice", tier="light"
+        )
+        self.assertEqual(light.tier, "light")
+        with self.assertRaises(WalletV2Error):
+            WalletV2.create(weak_for_high, account="alice", tier="high")
+        # A strong passphrase meets the high-tier floor.
+        strong = WalletV2.create(
+            "correct passphrase", account="alice", tier="high"
+        )
+        self.assertEqual(strong.tier, "high")
+        self.assertEqual(strong._kdf_params.memory_cost, 262144)
+
+    def test_high_tier_unlock_enforces_entropy_floor(self):
+        """W2-04: unlocking a high-tier wallet also rejects weak passphrases."""
+        path = self._path("wallet-high-floor.json")
+        w = WalletV2.create("correct passphrase", path=path, tier="high")
+        w.lock()
+        w2 = WalletV2.load(path)
+        with self.assertRaises(WalletV2Error):
+            w2.unlock("abcdefghijklm")
+        self.assertTrue(w2.locked)
+
 
 class TestWalletV2ImportV1(unittest.TestCase):
     def test_import_v1_from_mock_store(self):
