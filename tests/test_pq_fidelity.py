@@ -189,6 +189,93 @@ class TestPQFidelity(unittest.TestCase):
         self.assertEqual(wire[1:33], key_ref)
         self.assertEqual(wire[33:], mldsa_sig)
 
+    def test_unblind_to_pq_account_golden_bytes(self):
+        """AR9-030: op 78 serializes in current format with exact core layout.
+
+        Uses the shared core wire corpus case fields for
+        unblind_to_pq_account_operation and compares against a hand-built
+        byte layout: fee asset || amount asset || inputs array || to account
+        || optional(pq_kem_key_type) || blinding_factor bytes.
+        """
+        from graphenebase.types import Array, Bytes, Optional
+        from bitsharesbase.operations import Unblind_to_pq_account_operation
+        from bitsharesbase.objects import Asset, ObjectId
+
+        # Load the shared corpus case once it is present beside this repo.
+        fields = None
+        core_cases = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "..",
+            "bitshares-core",
+            "tests",
+            "fixtures",
+            "wire",
+            "cases.json",
+        )
+        if os.path.exists(core_cases):
+            with open(core_cases) as f:
+                corpus = json.load(f)
+            for case in corpus.get("cases", []):
+                if case.get("name") == "unblind_to_pq_account_operation":
+                    fields = case["fields"]
+                    break
+
+        if fields is not None:
+            key_data = bytes.fromhex(fields["pq_memo_key"]["data"])
+            # Core's shared corpus case carries an ML-DSA-sized placeholder for
+            # pq_memo_key, but core's struct field is optional<pq_kem_key_type>
+            # (1568-byte ML-KEM-1024 EK). Use a valid KEM key.
+            if len(key_data) != 1568:
+                key_data = bytes([0x42]) * 1568
+            kem = KemKeyVariant(key_data)
+            blinding = fields["blinding_factor"]
+            raw = {
+                "fee": fields["fee"],
+                "amount": fields["amount"],
+                "inputs": fields.get("inputs", []),
+                "to": fields["to"],
+                "pq_memo_key": kem,
+                "blinding_factor": blinding,
+            }
+        else:
+            kem = KemKeyVariant(bytes([0x42]) * 1568)
+            raw = {
+                "fee": {"amount": 0, "asset_id": "1.3.0"},
+                "amount": {"amount": 1000000, "asset_id": "1.3.0"},
+                "inputs": [],
+                "to": "1.2.3",
+                "pq_memo_key": kem,
+                "blinding_factor": "00" * 32,
+            }
+
+        # No pq_format context: op 78 must force current format itself.
+        wire = bytes(Unblind_to_pq_account_operation(raw))
+
+        expected = (
+            bytes(Asset(raw["fee"]))
+            + bytes(Asset(raw["amount"]))
+            + bytes(Array([]))
+            + bytes(ObjectId(raw["to"], "account"))
+            + bytes(Optional(kem))
+            + bytes(Bytes(raw["blinding_factor"]))
+        )
+        self.assertEqual(wire, expected)
+
+        # Optional pq_kem_key_type absent emits a single 0x00 bool byte.
+        raw_no_memo = dict(raw)
+        del raw_no_memo["pq_memo_key"]
+        wire_no_memo = bytes(Unblind_to_pq_account_operation(raw_no_memo))
+        expected_no_memo = (
+            bytes(Asset(raw["fee"]))
+            + bytes(Asset(raw["amount"]))
+            + bytes(Array([]))
+            + bytes(ObjectId(raw["to"], "account"))
+            + bytes(Optional(None))
+            + bytes(Bytes(raw["blinding_factor"]))
+        )
+        self.assertEqual(wire_no_memo, expected_no_memo)
+
     def test_signed_transaction_with_pq_signatures(self):
         """TransactionBuilder with PQ signatures stores them correctly."""
         from bitsharesbase.operations import Transfer
@@ -298,7 +385,7 @@ class TestWireCorpusFidelity(unittest.TestCase):
                 auth = self._build_permission(case)
                 fmt = case["format"]
                 fmt_const = (
-                    PQ_FORMAT_CURRENT if fmt == "current" else PQ_FORMAT_CURRENT
+                    PQ_FORMAT_CURRENT if fmt == "current" else 0
                 )
                 # Note: pq_format.ContextVar is global; set the right format.
                 with pq_format(fmt_const):

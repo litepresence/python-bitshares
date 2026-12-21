@@ -6,8 +6,8 @@
       "name": "permission_classical_only_legacy",
       "format": "legacy",
       "description": "Classical-only authority: weight_threshold=1, one secp256k1 key (0x42*33), weight=1. PQ-gated field emits zero bytes.",
-      "wire_hex": "01000000000142424242424242424242424242424242424242424242424242424242424242424201000000",
-      "expected_hex": "01000000000142424242424242424242424242424242424242424242424242424242424242424201000000"
+      "wire_hex": "010000000001424242424242424242424242424242424242424242424242424242424242424242010000",
+      "expected_hex": "010000000001424242424242424242424242424242424242424242424242424242424242424242010000"
     },
     {
       "name": "permission_pq_gated_current",
@@ -27,8 +27,8 @@
       "name": "permission_empty_authority_legacy",
       "format": "legacy",
       "description": "Empty authority: weight_threshold=0, no keys. All maps empty.",
-      "wire_hex": "0000000000000000",
-      "expected_hex": "0000000000000000"
+      "wire_hex": "00000000000000",
+      "expected_hex": "00000000000000"
     }
   ]
 }

@@ -1263,6 +1263,15 @@ class Account_migrate_pq_operation(GrapheneObject):
     authorities, matching core's account_migrate_pq_operation.
     """
 
+    def __bytes__(self):
+        # account_migrate_pq only exists after the PQ fork; its authorities
+        # always serialize with PQ-gated fields present regardless of the
+        # ambient context (core only accepts this op post-latch).
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+
+        with pq_format(PQ_FORMAT_CURRENT):
+            return super().__bytes__()
+
     def __init__(self, *args, **kwargs):
         from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
         from .pq.variants import KemKeyVariant
@@ -1341,10 +1350,20 @@ class Unblind_to_pq_account_operation(GrapheneObject):
     Matches core's unblind_to_pq_account_operation: fee, amount, inputs,
     to, pq_memo_key (optional KemKeyVariant), blinding_factor. No
     extensions field.
+
+    The operation only exists after the PQ fork, so it always serializes in
+    PQ ``current`` format (AR9-030). Its ``blind_input.owner`` authorities
+    therefore carry ``pq_key_auths`` even when the caller does not enter a
+    ``pq_format`` context.
     """
 
-    def __init__(self, *args, **kwargs):
+    def __bytes__(self):
         from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+
+        with pq_format(PQ_FORMAT_CURRENT):
+            return super().__bytes__()
+
+    def __init__(self, *args, **kwargs):
         from .pq.variants import KemKeyVariant
 
         if isArgsThisClass(self, args):
@@ -1365,7 +1384,11 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                 return Array(pairs)
 
             if "pq_memo_key" in kwargs and kwargs["pq_memo_key"]:
-                pq_memo_key = Optional(KemKeyVariant(kwargs["pq_memo_key"]))
+                raw_key = kwargs["pq_memo_key"]
+                if isinstance(raw_key, KemKeyVariant):
+                    pq_memo_key = Optional(raw_key)
+                else:
+                    pq_memo_key = Optional(KemKeyVariant(raw_key))
             else:
                 pq_memo_key = Optional(None)
 
