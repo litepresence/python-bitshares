@@ -2,7 +2,6 @@
 import json
 
 from collections import OrderedDict
-from contextlib import contextmanager
 
 from graphenebase.objects import GrapheneObject
 from graphenebase.objects import Operation as GrapheneOperation
@@ -164,35 +163,6 @@ class PriceFeed(GrapheneObject):
             )
 
 
-# PQ format constants for conditional serialization
-PQ_FORMAT_LEGACY = 0
-PQ_FORMAT_CURRENT = 1
-
-_current_pq_format = 0
-
-
-def get_pq_format() -> int:
-    return _current_pq_format
-
-
-def set_pq_format(fmt: int) -> int:
-    global _current_pq_format
-    if fmt not in (0, 1):
-        raise ValueError("unknown PQ format %r" % (fmt,))
-    previous = _current_pq_format
-    _current_pq_format = fmt
-    return previous
-
-
-@contextmanager
-def pq_format(fmt: int):
-    previous = set_pq_format(fmt)
-    try:
-        yield
-    finally:
-        set_pq_format(previous)
-
-
 class PQGatedMap(GrapheneObject):
     """Wrapper that mirrors fc::raw::pq_gated<Map>:
     - In legacy format: emits zero bytes (empty map count = 0x00)
@@ -214,6 +184,18 @@ class PQGatedMap(GrapheneObject):
     def __json__(self):
         if hasattr(self._inner_map, "__json__"):
             return self._inner_map.__json__()
+        entries = getattr(self._inner_map, "data", None)
+        if entries is not None:
+            out = []
+            for key, weight in entries:
+                if hasattr(key, "to_public_key_string"):
+                    key_str = key.to_public_key_string()
+                elif hasattr(key, "to_kem_string"):
+                    key_str = key.to_kem_string()
+                else:
+                    key_str = str(key)
+                out.append([key_str, getattr(weight, "data", weight)])
+            return out
         return {}
 
 
