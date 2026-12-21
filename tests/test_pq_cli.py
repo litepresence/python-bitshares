@@ -51,43 +51,14 @@ def _kem_keypair():
 
 
 def _full_payload(recipient_ek, message=b"hello PQ memo", hybrid=False):
-    """Build a full canonical PQ memo payload (version || sender ek || ct ||
-    sender_classical_pk || nonce || ct||tag) using an ephemeral sender key.
-    If hybrid=True, include a valid classical secp256k1 ephemeral key.
-    """
-    sender_ek, sender_dk = backend.mlkem_keypair()
-    sender_classical_pk = b"\x00" * 33
-    if hybrid:
-        sender_classical_sk = os.urandom(32)
-        from ecdsa import SigningKey
-        sender_classical_sk_obj = SigningKey.from_string(sender_classical_sk, curve=ecdsa.SECP256k1)
-        sender_classical_pk = sender_classical_sk_obj.get_verifying_key().to_string("compressed")
-    shared_secret, ciphertext = backend.mlkem_encapsulate(recipient_ek)
-    import hashlib
+    """Build a canonical PQ memo payload through the shared memo encoder."""
+    from bitsharesbase.pq.memo import encode_memo
+    from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 
-    if hybrid:
-        context = hashlib.sha384(
-            b"BTS-PQ-memo-v1-hybrid" + sender_ek + recipient_ek + ciphertext
-        ).digest()
-        combined = b"\x00" * 32 + b"\x00" * 32  # placeholder for ss_classical + ss_pq
-        key = backend.hkdf_sha384(ikm=combined, salt=b"", info=context, length=32)
-    else:
-        context = hashlib.sha384(
-            b"BTS-PQ-memo-v1-pq" + sender_ek + recipient_ek + ciphertext
-        ).digest()
-        key = backend.hkdf_sha384(ikm=shared_secret, salt=b"", info=context, length=32)
-    nonce = os.urandom(AES_GCM_NONCE_LEN)
-    plaintext = hashlib.sha256(message).digest()[:4] + message
-    ct_and_tag = backend.aes_gcm_encrypt(key, nonce, plaintext)
-    return (
-        bytes([PQ_MEMO_VERSION])
-        + sender_ek
-        + ciphertext
-        + sender_classical_pk
-        + nonce
-        + ct_and_tag[0]
-        + ct_and_tag[1]
-    )
+    with pq_format(PQ_FORMAT_CURRENT):
+        return encode_memo(
+            recipient_ek, message=message, hybrid=hybrid, backend=backend
+        )
 
 
 class TestCLIMigrate(unittest.TestCase):
