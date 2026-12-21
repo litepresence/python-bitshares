@@ -305,8 +305,11 @@ class TestPQFidelity(unittest.TestCase):
 
         # Verify PQ signature data fee calculation
         fee = tx.calculate_pq_signature_data_fee()
-        # 4627 bytes - 65 legacy = 4562 billable bytes * 1 fee_per_byte
-        self.assertEqual(fee, 4562)
+        # 4627 bytes - 65 legacy = 4562 billable bytes * 0 fee_per_byte (core default)
+        self.assertEqual(fee, 0)
+        # With explicit fee_per_byte=1: 4562 * 1 = 4562
+        fee_with_rate = tx.calculate_pq_signature_data_fee(fee_per_byte=1)
+        self.assertEqual(fee_with_rate, 4562)
 
     def test_fee_schedule_canonical_encoding(self):
         """Fee schedule operations encode canonically matching core corpus."""
