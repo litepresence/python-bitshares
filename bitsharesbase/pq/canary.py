@@ -38,13 +38,14 @@ def _bts58_decode_pubkey(b58_str: str) -> bytes:
     BTS base58 format (standard): [33-byte key][4-byte SHA-256 checksum] - checksum LAST.
     Matches core's fc::ecc::public_key::from_base58.
     """
-    import base58
-    import hashlib
+    from binascii import unhexlify
+
+    from graphenebase.base58 import base58decode
 
     prefix = b"BTS"
     if not b58_str.startswith(prefix.decode("ascii")):
         raise ValueError("Public key missing BTS prefix")
-    raw = base58.b58decode(b58_str[len(prefix):])
+    raw = unhexlify(base58decode(b58_str[len(prefix):]))
     if len(raw) < 37:
         raise ValueError("Public key too short for key + 4-byte checksum")
     # raw = [33-byte key][4-byte SHA-256 checksum] - checksum LAST
