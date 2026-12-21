@@ -43,7 +43,7 @@ CLASSICAL_ONLY_HEX = (
     + "42" * 33  # key: 33 bytes of 0x42
     + "0100"  # weight = 1 (uint16 LE)
     + "00"  # address_auths: empty map
-    + "00"  # pq_key_auths: empty map (0x00) in legacy format
+    # pq_key_auths is pq_gated and emits zero bytes in legacy format
 )
 
 # PQ-gated authority (current format): weight_threshold=1,
@@ -102,15 +102,17 @@ class TestAuthorityWireBytes(unittest.TestCase):
         self.assertEqual(bytes(auth2).hex(), wire.hex())
 
     def test_pq_keys_emit_zero_bytes_in_legacy_format(self):
-        """PQ keys in legacy format emit zero bytes (pq_key_auths count=0), not an error."""
+        """PQ keys in legacy format emit zero bytes for the gated field."""
         pk = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592))
         auth = Permission(
             weight_threshold=1,
             key_auths=[(pk, 1)],
         )
         wire = bytes(auth)
-        # In legacy format, pq_key_auths emits zero bytes (empty map count = 0x00)
-        self.assertEqual(wire[-1], 0)  # Last byte should be 0x00 (empty pq_key_auths map)
+        # Legacy: weight(4) + account_auths(1) + key_auths(1) +
+        # address_auths(1) = 7 bytes; pq_key_auths emits no bytes.
+        self.assertEqual(len(wire), 7)
+        self.assertEqual(wire.hex(), "01000000000000")
 
     def test_multi_key_authority_sorted_by_raw_bytes(self):
         """Multi-key classical authority sorts key_auths by raw key bytes,
@@ -142,7 +144,7 @@ class TestAuthorityWireBytes(unittest.TestCase):
             + KEY_A  # entry 2 key: 33 bytes
             + "0100"  # entry 2 weight = 1 (uint16 LE)
             + "00"  # address_auths: empty map
-            + "00"  # pq_key_auths: empty map (0x00) in legacy format
+            # pq_key_auths is pq_gated and emits zero bytes in legacy format
         )
         self.assertEqual(wire.hex(), EXPECTED_HEX)
 
