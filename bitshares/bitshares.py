@@ -1381,6 +1381,16 @@ class BitShares(AbstractGrapheneChain):
             account_name_or_id, signers, **kwargs
         )
 
+    def get_key_references_pq(self, keys, **kwargs):
+        """
+        Get key references for PQ keys.
+
+        :param list keys: List of PQ public key variants
+        :return: List of account ID sets that reference the keys
+        :rtype: list
+        """
+        return self.rpc.get_key_references_pq(keys, **kwargs)
+
     def reserve(self, amount, account=None, **kwargs):
         """
         Reserve/Burn an amount of this shares.
