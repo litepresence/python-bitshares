@@ -26,6 +26,7 @@ with seed-based KeyGen (see ``bitsharesbase/pq/cryptography.py``).
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Optional
 
@@ -106,6 +107,24 @@ def _encode_varuint(value: int) -> bytes:
     return bytes(out)
 
 
+def generate_extra_entropy() -> bytes:
+    """Generate 32 bytes of independent OS entropy for key derivation.
+
+    Callers using the independent-entropy path MUST generate fresh entropy
+    per account derivation and never reuse it across accounts (BSIP-138).
+    """
+    return os.urandom(32)
+
+
+def _validate_extra_entropy(extra_entropy: Optional[bytes]) -> None:
+    if extra_entropy is None:
+        return
+    if not isinstance(extra_entropy, (bytes, bytearray)):
+        raise ValueError("extra_entropy must be 32 bytes")
+    if len(extra_entropy) != 32:
+        raise ValueError("extra_entropy must be 32 bytes")
+
+
 def derive_role_info(account_index: int, role: str) -> bytes:
     """Build the HKDF info string: ``BTS-PQ-v1 || varuint(index) || role``."""
     if role not in ROLES:
@@ -128,10 +147,9 @@ def derive_mldsa_seed(
     """
     backend = get_backend()
     info = derive_role_info(account_index, role)
+    _validate_extra_entropy(extra_entropy)
     if extra_entropy is not None:
-        if len(extra_entropy) != 32:
-            raise ValueError("extra_entropy must be 32 bytes")
-        info = info + b"extra" + extra_entropy
+        info = info + b"extra" + bytes(extra_entropy)
     # Distinct per-algorithm label provides domain separation (R9-005).
     info = info + b"mldsa"
     return backend.hkdf_sha384(ikm=brainkey_bytes, salt=chain_id, info=info, length=32)
@@ -152,10 +170,9 @@ def derive_mlkem_seed(
     """
     backend = get_backend()
     info = derive_role_info(account_index, role)
+    _validate_extra_entropy(extra_entropy)
     if extra_entropy is not None:
-        if len(extra_entropy) != 32:
-            raise ValueError("extra_entropy must be 32 bytes")
-        info = info + b"extra" + extra_entropy
+        info = info + b"extra" + bytes(extra_entropy)
     # Distinct per-algorithm label provides domain separation (R9-005).
     info = info + b"mlkem"
     return backend.hkdf_sha384(ikm=brainkey_bytes, salt=chain_id, info=info, length=64)
@@ -185,6 +202,7 @@ def derive_pq_seeds(
     the HKDF info as ``role_info || b"extra" || extra_entropy`` (Spec §7.2
     independent entropy path).
     """
+    _validate_extra_entropy(extra_entropy)
     try:
         brainkey_str = brainkey_bytes.decode("utf-8")
     except UnicodeDecodeError:

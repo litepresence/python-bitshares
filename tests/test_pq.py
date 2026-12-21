@@ -36,6 +36,9 @@ from bitsharesbase.pq.brainkey import (
     derive_pq_seeds,
     derive_brainkey_pq_keys,
     derive_role_info,
+    derive_mldsa_seed,
+    derive_mlkem_seed,
+    generate_extra_entropy,
     ROLES,
 )
 
@@ -412,6 +415,40 @@ class TestBrainkeyDerivation(unittest.TestCase):
         with self.assertRaises(ValueError):
             derive_pq_seeds(
                 self.brainkey, self.chain_id, 0, "owner", extra_entropy=bytes(64)
+            )
+
+    def test_independent_entropy_os_path_changes_wallet_seeds(self):
+        """W2-07: OS entropy mixed via HKDF changes derived brainkey keys."""
+        e1 = generate_extra_entropy()
+        e2 = generate_extra_entropy()
+        self.assertEqual(len(e1), 32)
+        self.assertEqual(len(e2), 32)
+        self.assertNotEqual(e1, e2)
+
+        base = derive_brainkey_pq_keys(self.brainkey, self.chain_id, 0)
+        m1 = derive_brainkey_pq_keys(
+            self.brainkey, self.chain_id, 0, extra_entropy=e1
+        )
+        m2 = derive_brainkey_pq_keys(
+            self.brainkey, self.chain_id, 0, extra_entropy=e2
+        )
+        for role in ROLES:
+            self.assertNotEqual(base[role].mldsa_seed, m1[role].mldsa_seed)
+            self.assertNotEqual(base[role].mlkem_seed, m1[role].mlkem_seed)
+            self.assertNotEqual(m1[role].mldsa_seed, m2[role].mldsa_seed)
+            self.assertNotEqual(m1[role].mlkem_seed, m2[role].mlkem_seed)
+            # Explicit seed derivation agrees with the materialized key seeds.
+            self.assertEqual(
+                m1[role].mldsa_seed,
+                derive_mldsa_seed(
+                    self.brainkey, self.chain_id, 0, role, extra_entropy=e1
+                ),
+            )
+            self.assertEqual(
+                m1[role].mlkem_seed,
+                derive_mlkem_seed(
+                    self.brainkey, self.chain_id, 0, role, extra_entropy=e1
+                ),
             )
 
 
