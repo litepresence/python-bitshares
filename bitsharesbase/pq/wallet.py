@@ -52,7 +52,8 @@ WALLET_VERSION = 2
 
 # Minimum passphrase length for wallet v2. Shorter passphrases are rejected
 # with WalletV2Error to prevent weak passphrase brute-force attacks.
-MIN_PASSPHRASE_LEN = 8
+# Spec §7.2: light tier requires 12 characters minimum.
+MIN_PASSPHRASE_LEN = 12
 
 
 def validate_passphrase(passphrase: str) -> None:
