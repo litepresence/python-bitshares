@@ -84,15 +84,15 @@ class TestWalletV2(unittest.TestCase):
 
     def test_unknown_key_raises(self):
         path = self._path("wallet.json")
-        WalletV2.create("pass phrase", path=path)
+        WalletV2.create("pass phrase one", path=path)
         w = WalletV2.load(path)
-        w.unlock("pass phrase")
+        w.unlock("pass phrase one")
         with self.assertRaises(KeyError):
             w.get_private_key(TEST_PUBKEY)
 
     def test_locked_raises_before_unlock(self):
         path = self._path("wallet.json")
-        WalletV2.create("pass phrase", path=path)
+        WalletV2.create("pass phrase one", path=path)
         w = WalletV2.load(path)
         with self.assertRaises(WalletV2Locked):
             w.get_private_key(TEST_PUBKEY)
@@ -101,7 +101,7 @@ class TestWalletV2(unittest.TestCase):
 
     def test_file_format_version(self):
         path = self._path("wallet.json")
-        WalletV2.create("pass phrase", path=path)
+        WalletV2.create("pass phrase one", path=path)
         with open(path) as f:
             data = json.load(f)
         self.assertEqual(data["version"], 2)
