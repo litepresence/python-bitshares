@@ -91,8 +91,8 @@ class TestPublicKeyVariantWire(unittest.TestCase):
     def test_three_key_types_round_trip(self):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592),
-            # SLH-DSA data starts with the parameter-set byte: 0x00 = 128s (32-byte key).
-            (KEY_TYPE_SLH_DSA, b"\x00" + bytes([0x05]) * 32),
+            # SLH-DSA data starts with the parameter-set byte: 0x03 = 128s (32-byte key).
+            (KEY_TYPE_SLH_DSA, b"\x03" + bytes([0x05]) * 32),
             (KEY_TYPE_SHA256_COMMITMENT, bytes.fromhex("06" * 32)),
         ]
         for type_id, data in cases:
@@ -106,7 +106,7 @@ class TestPublicKeyVariantWire(unittest.TestCase):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x02]) * 2592),
             # ML-DSA-65 (tag 1) is reserved and rejected - not included in round-trip
-            (KEY_TYPE_SLH_DSA, b"\x01" + bytes([0x04]) * 64),  # 0x01 = SLH-DSA-256s (64-byte key)
+            (KEY_TYPE_SLH_DSA, b"\x07" + bytes([0x04]) * 64),  # 0x07 = SLH-DSA-256s (64-byte key)
             (KEY_TYPE_SHA256_COMMITMENT, bytes([0x05]) * 32),
         ]
         for type_id, data in cases:
@@ -155,8 +155,8 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         self.assertEqual(s, back.to_public_key_string())
 
     def test_slh_dsa_base58_round_trip(self):
-        # SLH-DSA-256s: pset byte 0x01 + 64-byte key
-        data = b"\x01" + bytes([0x05]) * 64
+        # SLH-DSA-256s: pset byte 0x07 + 64-byte key
+        data = b"\x07" + bytes([0x05]) * 64
         pk = PublicKeyVariant((KEY_TYPE_SLH_DSA, data))
         s = pk.to_public_key_string()
         self.assertEqual(s[:6], "BTSLHS")
@@ -193,8 +193,8 @@ class TestPublicKeyVariantBase58(unittest.TestCase):
         cases = [
             (KEY_TYPE_MLDSA_87, bytes([0x01]) * 2592, "BTSMLD"),
             (KEY_TYPE_MLDSA_65, bytes([0x02]) * 1952, "BTSMLD65"),
-            # SLH-DSA: input 64 bytes (256s) -> constructor adds pset byte 0x01 -> stored as 65 bytes
-            (KEY_TYPE_SLH_DSA, bytes([0x01]) + bytes([0x05]) * 64, "BTSLHS"),
+            # SLH-DSA: input 64 bytes (256s) -> constructor adds pset byte 0x07 -> stored as 65 bytes
+            (KEY_TYPE_SLH_DSA, bytes([0x07]) + bytes([0x05]) * 64, "BTSLHS"),
             (KEY_TYPE_SHA256_COMMITMENT, bytes.fromhex("06" * 32), "BTSCOM"),
         ]
         for type_id, data, expected_prefix in cases:
