@@ -13,6 +13,8 @@ import os
 import tempfile
 import unittest
 
+import pytest
+
 from bitsharesbase.pq import get_backend
 from bitsharesbase.pq.memo import (
     MLKEM_1024_CT_LEN,
@@ -31,6 +33,11 @@ from bitshares.cli import (
     cmd_pq_memo_decode,
     cmd_pq_memo_encode,
     cmd_registry_format,
+)
+
+pytest.importorskip(
+    "cryptography.hazmat.primitives.asymmetric.mldsa",
+    reason="cryptography >= 52 required for ML-DSA/ML-KEM PQ backend",
 )
 
 backend = get_backend()

@@ -10,7 +10,7 @@ setup(
     install_requires=[
         "graphenelib==1.5.0",
         "Events==0.3",
-        "cryptography==51.0.1",
+        "cryptography>=52.0.0",
     ],
     tests_require=[
         "pytest",

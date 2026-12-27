@@ -15,6 +15,8 @@ from __future__ import annotations
 import hashlib
 import unittest
 
+import pytest
+
 from bitsharesbase.pq import get_backend, reset_backend, BACKEND_CRYPTOGRAPHY
 from bitsharesbase.pq.authority import is_authority_impossible, satisfy_authority
 from bitsharesbase.pq.backend import AbstractPQBackend, BackendUnavailable
@@ -40,6 +42,11 @@ from bitsharesbase.pq.brainkey import (
     derive_mlkem_seed,
     generate_extra_entropy,
     ROLES,
+)
+
+pytest.importorskip(
+    "cryptography.hazmat.primitives.asymmetric.mldsa",
+    reason="cryptography >= 52 required for ML-DSA/ML-KEM PQ backend",
 )
 
 
