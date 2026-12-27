@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import hashlib
+from graphenebase.types import varint
 from graphenecommon.transactionbuilder import (
     TransactionBuilder as GrapheneTransactionBuilder,
     ProposalBuilder as GrapheneProposalBuilder,
@@ -44,17 +45,27 @@ def _pq_key_ref(pk_variant: PublicKeyVariant) -> bytes:
     return _pq_key_id(pk_variant)
 
 
-def _pq_leg_digest(
-    chain_id: bytes,
-    tx_digest: bytes,
-    classical_sig: bytes,
-    key_id: bytes,
-) -> bytes:
-    """PQ-leg digest = SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
-    classical_sig || key_ref)[:32] per core's hybrid verification."""
-    return hashlib.sha384(
-        PQ_HYBRID_DOMAIN + chain_id + tx_digest + classical_sig + key_id
-    ).digest()[:32]
+def _pq_leg_digest(chain_id: bytes, tx_digest: bytes) -> bytes:
+    """PQ base digest = SHA-256(pack("BTS-PQ-HYBRID/v1") || pack(chain_id) || pack(tx_digest)).
+
+    Matches C++ transaction::pq_leg_digest() exactly (BSIP-147).
+    pack() for a string = varint length prefix + raw bytes; pack() for fc::sha256
+    types = raw 32 bytes. Excludes pq_signatures (pq_gated field) by packing in
+    legacy format. Per-key key_id is added by check_authority() for each PQ
+    signature.
+    """
+    domain = b"BTS-PQ-HYBRID/v1"
+    packed = varint(len(domain)) + domain + chain_id + tx_digest
+    return hashlib.sha256(packed).digest()
+
+
+def _pq_per_key_digest(base_digest: bytes, key_ref: bytes) -> bytes:
+    """Per-key PQ digest = SHA-256(pack(base_digest) || pack(key_ref)).
+
+    Matches C++ check_authority() per-key digest construction. Both inputs are
+    raw 32-byte values packed with no length prefix.
+    """
+    return hashlib.sha256(base_digest + key_ref).digest()
 
 
 @BlockchainInstance.inject
@@ -268,10 +279,10 @@ class TransactionBuilder(GrapheneTransactionBuilder):
     def sign_transaction_pq(self, wallet=None, chain_id=None):
         """Sign the transaction with PQ keys for all registered PQ signers.
 
-        Computes the PQ-leg digest per BSIP-147::
+        Computes the PQ per-key digest per BSIP-147::
 
-            SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
-                    classical_sig || key_id)
+            base_digest = SHA-256(pack("BTS-PQ-HYBRID/v1") || pack(chain_id) || pack(tx_digest))
+            per_key_digest = SHA-256(pack(base_digest) || pack(key_ref))
 
         Signs with each required PQ key (ML-DSA-87) and appends
         ``SignatureVariant`` envelopes to ``self.pq_signatures``.
@@ -296,11 +307,8 @@ class TransactionBuilder(GrapheneTransactionBuilder):
         # Transaction digest (32 bytes)
         tx_digest = self.tx.id()
 
-        # Classical signatures already attached (concatenated)
-        classical_sigs = b"".join(
-            bytes.fromhex(s) if isinstance(s, str) else s
-            for s in self.get("signatures", [])
-        )
+        # Base PQ-leg digest (same for all PQ signers in this transaction)
+        base_digest = _pq_leg_digest(chain_id, tx_digest)
 
         be = get_backend()
 
@@ -317,17 +325,14 @@ class TransactionBuilder(GrapheneTransactionBuilder):
                     "no PQ private key for signer %s" % pq_signer.to_public_key_string()
                 )
 
-            # key_id = SHA-256(tag || key_data)
-            key_id = _pq_key_id(pq_signer)
+            # key_ref = key_id = SHA-384(tag || key_data)[:32]
+            key_ref = _pq_key_ref(pq_signer)
 
-            # PQ-leg digest
-            pq_digest = _pq_leg_digest(chain_id, tx_digest, classical_sigs, key_id)
+            # Per-key digest = SHA-256(pack(base_digest) || pack(key_ref))
+            per_key_digest = _pq_per_key_digest(base_digest, key_ref)
 
             # Sign with ML-DSA-87
-            sig = be.mldsa_sign(pq_private_key, pq_digest)
-
-            # key_ref = SHA-256(key_data)
-            key_ref = _pq_key_ref(pq_signer)
+            sig = be.mldsa_sign(pq_private_key, per_key_digest)
 
             # Create and attach SignatureVariant envelope
             sig_variant = SignatureVariant(KEY_TYPE_MLDSA_87, key_ref, sig)

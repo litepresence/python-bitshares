@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import unittest
 
+from graphenebase.types import varint
 from bitsharesbase.pq.registry_client import (
     RegistryClient,
     RegistryClientError,
@@ -56,6 +57,45 @@ class TestRegistryClientFingerprint(unittest.TestCase):
         expected = hashlib.sha384(b"\x00" + key_bytes).digest()[:32].hex()
         self.assertEqual(compute_key_id(key_str), expected)
         self.assertEqual(len(compute_key_id(key_str)), 64)
+
+
+class TestPQLegDigest(unittest.TestCase):
+    """PQ-leg digest construction matches C++ core (BSIP-147).
+
+    C++ transaction::pq_leg_digest():
+      SHA-256(varint(len(domain)) || domain || chain_id(32) || tx_digest(32))
+    Per-key digest in check_authority():
+      SHA-256(base_digest(32) || key_ref(32))
+    """
+
+    def test_base_digest_matches_cpp_construction(self):
+        domain = b"BTS-PQ-HYBRID/v1"
+        chain_id = bytes([0x01] * 32)
+        tx_digest = bytes([0x02] * 32)
+
+        # Manual computation of what C++ fc::raw::pack produces:
+        #   pack(string) = varint(len) + raw bytes
+        #   pack(sha256) = raw 32 bytes
+        expected_packed = varint(len(domain)) + domain + chain_id + tx_digest
+        expected_digest = hashlib.sha256(expected_packed).digest()
+
+        from bitshares.transactionbuilder import _pq_leg_digest
+
+        actual = _pq_leg_digest(chain_id, tx_digest)
+        self.assertEqual(actual, expected_digest)
+        self.assertEqual(len(actual), 32)
+
+    def test_per_key_digest_matches_cpp_construction(self):
+        base_digest = bytes([0x03] * 32)
+        key_ref = bytes([0x04] * 32)
+
+        expected = hashlib.sha256(base_digest + key_ref).digest()
+
+        from bitshares.transactionbuilder import _pq_per_key_digest
+
+        actual = _pq_per_key_digest(base_digest, key_ref)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(actual), 32)
 
 
 class TestRegistryEntryEncodeDecode(unittest.TestCase):
