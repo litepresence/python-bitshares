@@ -479,9 +479,9 @@ class KemKeyVariant:
 
 
 def pq_key_id(key_type: int, key_data: bytes) -> bytes:
-    # Spec Appendix F.1: key_id = SHA-256(tag || data).
+    # Spec Appendix F.1: key_id = SHA-384(tag || data)[:32].
     # Matches C++ pq_public_key_type::key_id() exactly.
-    return hashlib.sha256(bytes([key_type]) + key_data).digest()
+    return hashlib.sha384(bytes([key_type]) + key_data).digest()[:32]
 
 
 class SignatureVariant:
