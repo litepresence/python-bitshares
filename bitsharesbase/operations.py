@@ -60,12 +60,20 @@ class_namemap = {}
 
 def fill_classmaps():
     for name, ind in operations.items():
-        classname = name[0:1].upper() + name[1:]
-        class_namemap[classname] = ind
-        try:
-            class_idmap[ind] = globals()[classname]
-        except Exception:
-            continue
+        # Strip "_operation" suffix to get base class name
+        base_name = name[:-len("_operation")] if name.endswith("_operation") else name
+        # Try both with and without "_operation" suffix, since some classes
+        # include it in their name (e.g., Account_migrate_pq_operation) and
+        # some don't (e.g., Transfer, Account_create)
+        candidates = [
+            base_name[0:1].upper() + base_name[1:],  # without _operation
+            (base_name[0:1].upper() + base_name[1:]) + "_operation",  # with _operation
+        ]
+        for classname in candidates:
+            if classname in globals():
+                class_namemap[classname] = ind
+                class_idmap[ind] = globals()[classname]
+                break
 
 
 def getOperationClassForId(op_id):
