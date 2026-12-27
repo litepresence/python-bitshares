@@ -9,7 +9,7 @@ bitshares RPC connection when one is configured.
 
 Usage::
 
-    bitshares-cli migrate <account> --owner-key <BTSMLD...> --active-key <BTSMLD...>
+    bitshares-cli migrate <account> --owner-key <BTSMLD...> --active-key <BTSMLD...> [--new-memo-key <BTSKEM...>]
     bitshares-cli pq-memo encode <BTSKEM...> "plaintext memo"
     bitshares-cli registry format <account> <BTSKEM...> <fingerprint>
 """
@@ -27,6 +27,7 @@ from bitsharesbase.pq.memo import encode_memo_dict, decode_memo_payload
 from graphenebase.types import varint
 from bitsharesbase.pq.variants import (
     KEY_TYPE_MLDSA_87,
+    KemKeyVariant,
     PublicKeyVariant,
 )
 
@@ -43,6 +44,10 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     owner_keys = [_parse_key(k) for k in args.owner_key]
     active_keys = [_parse_key(k) for k in args.active_key]
 
+    new_memo_key = None
+    if args.new_memo_key:
+        new_memo_key = KemKeyVariant.from_kem_string(args.new_memo_key)
+
     def _permission(keys, threshold):
         """Build a Permission object with PQ key_auths."""
         return {
@@ -53,15 +58,16 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         }
 
     fee = {"amount": args.fee_amount, "asset_id": args.fee_asset}
-    op = Account_migrate_pq(
-        {
-            "fee": fee,
-            "account": args.account,
-            "owner": _permission(owner_keys, args.owner_threshold),
-            "active": _permission(active_keys, args.active_threshold),
-            "extensions": [],
-        }
-    )
+    op_kwargs = {
+        "fee": fee,
+        "account": args.account,
+        "owner": _permission(owner_keys, args.owner_threshold),
+        "active": _permission(active_keys, args.active_threshold),
+        "extensions": [],
+    }
+    if new_memo_key is not None:
+        op_kwargs["new_memo_key"] = new_memo_key
+    op = Account_migrate_pq(op_kwargs)
     op_id = operations["account_migrate_pq_operation"]
     out = {
         "op": [op_id, op.json()],
@@ -156,6 +162,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_migrate.add_argument("--active-threshold", type=int, default=1)
     p_migrate.add_argument("--fee-amount", type=int, default=0)
     p_migrate.add_argument("--fee-asset", default="1.3.0")
+    p_migrate.add_argument(
+        "--new-memo-key",
+        help="BTSKEM-prefixed PQ memo key for account migration",
+    )
     p_migrate.set_defaults(func=cmd_migrate)
 
     # pq-memo
