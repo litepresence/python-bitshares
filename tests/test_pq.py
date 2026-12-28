@@ -624,6 +624,39 @@ class TestBrainkeyGoldenVectors(unittest.TestCase):
         self.assertNotEqual(s_main.mldsa_seed, s_test.mldsa_seed)
         self.assertNotEqual(s_main.mlkem_seed, s_test.mlkem_seed)
 
+    def test_nfc_nfd_brainkey_equivalence(self):
+        """EVID-4 / AX-R16: NFC and NFD brainkey inputs derive identical seeds."""
+        import unicodedata
+
+        tail = (
+            " ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL INDIA "
+            "JULIET KILO LIMA MIKE NOVEMBER OSCAR"
+        )
+        nfc = ("CAF\u00c9" + tail).encode("utf-8")
+        nfd = unicodedata.normalize("NFD", "CAF\u00c9" + tail).encode("utf-8")
+        self.assertNotEqual(nfc, nfd)
+
+        chain = bytes.fromhex(
+            "4018d7844c78f6a6c41c6a552b898022310fc5dec06da467ee7905a8dad512c8"
+        )
+        a = derive_pq_seeds(nfc, chain, 0, "owner")
+        b = derive_pq_seeds(nfd, chain, 0, "owner")
+        self.assertEqual(a.mldsa_seed, b.mldsa_seed)
+        self.assertEqual(a.mlkem_seed, b.mlkem_seed)
+        self.assertEqual(
+            a.mldsa_seed.hex(),
+            "abdaec390a300715fa375dabc40a7516246808d473a17fd42eaa159a15d3e72b",
+        )
+        self.assertEqual(
+            a.mlkem_seed.hex(),
+            "2bb228c1045d74208c119f61e0dd270f95aa439bc667b74ac5c480ea17970d1e"
+            "264b0b4dbd4efe85415d67d9c99cb401ac95f32fcdae199c94049947d768edd7",
+        )
+
+        from bitsharesbase.account import BrainKey
+
+        self.assertEqual(BrainKey("CAFE\u0301  ALPHA").brainkey, "CAF\u00c9 ALPHA")
+
 
 class TestPQHybridDigest(unittest.TestCase):
     """SDK-2: canonical hybrid leg digest matching C++

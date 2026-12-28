@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import hashlib
+import re
 import sys
+import unicodedata
 
 from binascii import hexlify, unhexlify
 
@@ -46,6 +48,11 @@ class BrainKey(GPHBrainKey):
     """
 
     prefix = default_prefix
+
+    def normalize(self, brainkey):
+        """NFC-normalize then collapse whitespace (EVID-4 / AX-R16)."""
+        normalized = unicodedata.normalize("NFC", brainkey)
+        return " ".join(re.compile("[\t\n\v\f\r ]+").split(normalized))
 
 
 class Address(GPHAddress):

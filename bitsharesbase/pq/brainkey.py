@@ -27,6 +27,7 @@ with seed-based KeyGen (see ``bitsharesbase/pq/cryptography.py``).
 from __future__ import annotations
 
 import os
+import unicodedata
 from dataclasses import dataclass
 from typing import Optional
 
@@ -35,6 +36,19 @@ from .registry import get_backend
 
 DOMAIN_PREFIX = b"BTS-PQ-v1"
 ROLES = ("owner", "active", "memo")
+
+
+def normalize_brainkey_bytes(brainkey_bytes: bytes) -> bytes:
+    """EVID-4 / AX-R16: normalize a brainkey to Unicode NFC before UTF-8 encoding.
+
+    NFC and NFD forms of the same phrase (for example U+00E9 vs U+0065 U+0301)
+    must derive identical seeds across Python, JS, and C++.
+    """
+    try:
+        text = brainkey_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        text = brainkey_bytes.decode("latin-1")
+    return unicodedata.normalize("NFC", text).encode("utf-8")
 
 
 # Entropy floor bits (NIST SP 800-63B): high tier requires 80 bits,
@@ -146,6 +160,7 @@ def derive_mldsa_seed(
     domain separation (Spec §7.2 independent entropy path).
     """
     backend = get_backend()
+    brainkey_bytes = normalize_brainkey_bytes(brainkey_bytes)
     info = derive_role_info(account_index, role)
     _validate_extra_entropy(extra_entropy)
     if extra_entropy is not None:
@@ -169,6 +184,7 @@ def derive_mlkem_seed(
     domain separation (Spec §7.2 independent entropy path).
     """
     backend = get_backend()
+    brainkey_bytes = normalize_brainkey_bytes(brainkey_bytes)
     info = derive_role_info(account_index, role)
     _validate_extra_entropy(extra_entropy)
     if extra_entropy is not None:
@@ -203,6 +219,7 @@ def derive_pq_seeds(
     independent entropy path).
     """
     _validate_extra_entropy(extra_entropy)
+    brainkey_bytes = normalize_brainkey_bytes(brainkey_bytes)
     try:
         brainkey_str = brainkey_bytes.decode("utf-8")
     except UnicodeDecodeError:
