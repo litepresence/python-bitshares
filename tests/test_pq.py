@@ -44,6 +44,8 @@ from bitsharesbase.pq.brainkey import (
     ROLES,
 )
 
+from bitshares.transactionbuilder import _pq_hybrid_leg_digest
+
 pytest.importorskip(
     "cryptography.hazmat.primitives.asymmetric.mldsa",
     reason="cryptography >= 52 required for ML-DSA/ML-KEM PQ backend",
@@ -617,3 +619,67 @@ class TestBrainkeyGoldenVectors(unittest.TestCase):
         s_test = derive_pq_seeds(self.BRAINKEY, b"testnet", 0, "owner")
         self.assertNotEqual(s_main.mldsa_seed, s_test.mldsa_seed)
         self.assertNotEqual(s_main.mlkem_seed, s_test.mlkem_seed)
+
+
+class TestPQHybridDigest(unittest.TestCase):
+    """SDK-2: canonical hybrid leg digest matching C++
+
+    ``pq_signature_store::hybrid_leg_digest`` =
+        SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest
+                || classical_sig || key_ref)
+
+    Pins the byte layout so Python stays byte-identical to core (WP-X3).
+    """
+
+    CHAIN_ID = bytes.fromhex(
+        "2026010100000000000000000000000000000000000000000000000000000000"
+    )
+    TX_DIGEST = bytes.fromhex("aa" * 32)
+    CLASSICAL_SIG = bytes.fromhex("bb" * 65)
+    KEY_REF = bytes.fromhex("cc" * 32)
+
+    # Golden vector: SHA-384(domain || chain_id || tx_digest || classical_sig
+    # || key_ref), full 48 bytes, no truncation. Computed independently with
+    # hashlib.sha384; pins the canonical construction pending EVID-9
+    # cross-vendoring against core-generated fixtures.
+    EXPECTED_HEX = (
+        "e6bf608622f837be75ca3e76dd4bcbc2074d94484fb82f1a014eaccfb029b6e0"
+        "25c9d11c81f8ae9f259206d88f64b862"
+    )
+
+    def test_pq_hybrid_leg_digest_matches_cpp_canonical(self):
+        """_pq_hybrid_leg_digest returns the full 48-byte C++ canonical digest."""
+        digest = _pq_hybrid_leg_digest(
+            self.CHAIN_ID, self.TX_DIGEST, self.CLASSICAL_SIG, self.KEY_REF
+        )
+        # Full 48-byte output (no truncation).
+        self.assertEqual(len(digest), 48)
+        # Matches the independently computed golden vector.
+        self.assertEqual(digest.hex(), self.EXPECTED_HEX)
+        # Deterministic: same inputs -> same digest.
+        self.assertEqual(
+            _pq_hybrid_leg_digest(
+                self.CHAIN_ID, self.TX_DIGEST, self.CLASSICAL_SIG, self.KEY_REF
+            ),
+            digest,
+        )
+        # Cross-leg binding: different classical_sig -> different digest.
+        other_sig = bytes.fromhex("bb" * 64 + "00")
+        other_digest = _pq_hybrid_leg_digest(
+            self.CHAIN_ID, self.TX_DIGEST, other_sig, self.KEY_REF
+        )
+        self.assertNotEqual(other_digest, digest)
+
+    def test_pq_hybrid_leg_digest_domain_chain_binding(self):
+        """chain_id and tx_digest each affect the digest (no input is ignored)."""
+        d1 = _pq_hybrid_leg_digest(
+            self.CHAIN_ID, self.TX_DIGEST, self.CLASSICAL_SIG, self.KEY_REF
+        )
+        d2 = _pq_hybrid_leg_digest(
+            bytes.fromhex("11" * 32), self.TX_DIGEST, self.CLASSICAL_SIG, self.KEY_REF
+        )
+        self.assertNotEqual(d1, d2)
+        d3 = _pq_hybrid_leg_digest(
+            self.CHAIN_ID, bytes.fromhex("99" * 32), self.CLASSICAL_SIG, self.KEY_REF
+        )
+        self.assertNotEqual(d1, d3)

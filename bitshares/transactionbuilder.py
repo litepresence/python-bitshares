@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import hashlib
 from graphenebase.types import varint
+from graphenebase.ecdsa import sign_message
 from graphenecommon.transactionbuilder import (
     TransactionBuilder as GrapheneTransactionBuilder,
     ProposalBuilder as GrapheneProposalBuilder,
@@ -11,7 +12,12 @@ from bitsharesbase.account import PrivateKey, PublicKey
 from bitsharesbase.objects import Operation
 from bitsharesbase.signedtransactions import Signed_Transaction
 from bitsharesbase.operations import Account_migrate_pq
-from bitsharesbase.pq.variants import PublicKeyVariant, SignatureVariant, KEY_TYPE_MLDSA_87
+from bitsharesbase.pq.variants import (
+    PublicKeyVariant,
+    SignatureVariant,
+    KEY_TYPE_MLDSA_87,
+    SIG_TYPE_HYBRID,
+)
 from bitsharesbase.pq.fees import (
     compute_pq_signature_data_fee,
     DEFAULT_PQ_SIGNATURE_DATA_FEE,
@@ -66,6 +72,32 @@ def _pq_per_key_digest(base_digest: bytes, key_ref: bytes) -> bytes:
     raw 32-byte values packed with no length prefix.
     """
     return hashlib.sha256(base_digest + key_ref).digest()
+
+
+def _pq_hybrid_leg_digest(
+    chain_id: bytes,
+    tx_digest: bytes,
+    classical_sig_bytes: bytes,
+    key_ref: bytes,
+) -> bytes:
+    """Hybrid leg digest = SHA-384(domain || chain_id || tx_digest || classical_sig || key_ref).
+
+    Matches C++ ``pq_signature_store::hybrid_leg_digest()`` exactly
+    (libraries/protocol/src/pq_authorization.cpp)::
+
+        SHA-384("BTS-PQ-HYBRID/v1" || chain_id(32) || tx_digest(32)
+                || classical_sig(raw) || key_ref(32))
+
+    All inputs are raw bytes with NO length prefixes: the domain literal is
+    written raw (``sizeof - 1`` bytes, no NUL), then chain_id, tx_digest,
+    classical_sig and key_ref are concatenated as-is. Returns the full
+    48-byte SHA-384 digest with no truncation. The C++ verifier truncates to
+    32 bytes when binding into the PQ leg; this helper returns the full digest
+    so callers choose the truncation.
+    """
+    return hashlib.sha384(
+        PQ_HYBRID_DOMAIN + chain_id + tx_digest + classical_sig_bytes + key_ref
+    ).digest()
 
 
 @BlockchainInstance.inject
@@ -336,6 +368,84 @@ class TransactionBuilder(GrapheneTransactionBuilder):
 
             # Create and attach SignatureVariant envelope
             sig_variant = SignatureVariant(KEY_TYPE_MLDSA_87, key_ref, sig)
+            self.add_pq_signature(sig_variant)
+
+        return self
+
+    def sign_transaction_hybrid(self, wallet=None, chain_id=None):
+        """Sign with a tag-3 Hybrid PQ signature for every registered PQ signer.
+
+        Hybrid (BSIP-147 / Spec F.2)::
+
+            classical_sig = secp256k1_compact(tx_digest)                      # 65 bytes
+            hybrid_digest = SHA-384(domain || chain_id || tx_digest
+                                    || classical_sig || key_ref)              # 48 bytes
+            mldsa_sig     = ML-DSA-87(pq_sk, hybrid_digest)                   # 4627 bytes
+            envelope      = SignatureVariant(tag=3, key_ref,
+                                             classical_sig || mldsa_sig)      # 4692 bytes
+
+        The classical signature is bound into the PQ leg digest, so the PQ leg
+        can only verify against the exact classical bytes (cross-leg binding).
+        The full 48-byte hybrid leg digest is computed here; the verifier
+        truncates it to 32 bytes for the PQ leg check, mirroring core.
+
+        :param wallet: WalletV2 instance to look up classical + PQ private keys.
+        :param chain_id: Chain ID hex string (defaults to blockchain chain
+                         parameters).
+        :return: self
+        :raises KeyError: if no classical or PQ private key is found for a
+                          PQ signer.
+        """
+        self.constructTx()
+
+        if chain_id is None:
+            chain_id_hex = self.blockchain.rpc.chain_params["chain_id"]
+            chain_id = bytes.fromhex(chain_id_hex)
+        else:
+            chain_id = bytes.fromhex(chain_id) if isinstance(chain_id, str) else chain_id
+
+        # Full transaction digest (bytes). ``tx.id()`` may be a hex string
+        # depending on the serializer; normalize to raw bytes.
+        tx_digest = self.tx.id()
+        if isinstance(tx_digest, str):
+            tx_digest = bytes.fromhex(tx_digest)
+
+        be = get_backend()
+
+        for pq_signer in self.pq_signers:
+            # Look up classical and PQ private keys from the wallet
+            pq_private_key = None
+            classical_wif = None
+            if wallet is not None:
+                try:
+                    pq_private_key = wallet.get_pq_key(pq_signer)
+                    classical_wif = wallet.get_classical_key(pq_signer)
+                except KeyError:
+                    pass
+            if pq_private_key is None or classical_wif is None:
+                raise KeyError(
+                    "no classical/PQ private key for signer %s"
+                    % pq_signer.to_public_key_string()
+                )
+
+            # key_ref = key_id = SHA-384(tag || key_data)[:32]
+            key_ref = _pq_key_ref(pq_signer)
+
+            # Classical secp256k1 compact signature (65 bytes) over tx_digest.
+            classical_sig = sign_message(tx_digest, classical_wif)
+
+            # Hybrid leg digest binds the classical signature into the PQ digest.
+            hybrid_digest = _pq_hybrid_leg_digest(
+                chain_id, tx_digest, classical_sig, key_ref
+            )
+
+            # ML-DSA-87 signature over the hybrid leg digest (4627 bytes).
+            mldsa_sig = be.mldsa_sign(pq_private_key, hybrid_digest)
+
+            # Hybrid envelope: tag 3 || key_ref(32) || classical(65) || PQ(4627)
+            sig_variant = SignatureVariant(
+                SIG_TYPE_HYBRID, key_ref, classical_sig + mldsa_sig
+            )
             self.add_pq_signature(sig_variant)
 
         return self
