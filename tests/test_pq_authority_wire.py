@@ -20,11 +20,28 @@ Run with::
 
 from __future__ import annotations
 
+import json
+import os
 import unittest
 
 from bitsharesbase.objects import Permission
 from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 from bitsharesbase.pq.variants import KEY_TYPE_MLDSA_87, PublicKeyVariant
+
+# Vendored wire corpus, identical to bitshares-js/test/fixtures/wire/cases.json.
+FIXTURE_PATH = os.path.join(
+    os.path.dirname(__file__), "fixtures", "wire", "cases.json"
+)
+
+
+def load_case(case_id: int) -> dict:
+    """Return the case dict with the given ``id`` from the wire corpus."""
+    with open(FIXTURE_PATH) as f:
+        cases = json.load(f)["cases"]
+    for case in cases:
+        if case["id"] == case_id:
+            return case
+    raise AssertionError("case id %d not found in %s" % (case_id, FIXTURE_PATH))
 
 # ---------------------------------------------------------------------------
 # Expected wire hex from core serialization_tests.cpp
@@ -155,6 +172,44 @@ class TestAuthorityWireBytes(unittest.TestCase):
             # pq_key_auths is pq_gated and emits zero bytes in legacy format
         )
         self.assertEqual(wire.hex(), EXPECTED_HEX)
+
+    def test_case11_base58_pq_key_round_trip(self):
+        """G1-ACC-3a case 11: base58 PQ key decodes to JS/core-identical wire.
+
+        Reads case 11 (authority_with_pq_key_auths) from the vendored
+        cases.json, decodes its base58 PQ key via PublicKeyVariant.from_object,
+        builds a Permission in PQ_FORMAT_CURRENT, and asserts the wire hex
+        equals the case's expected_hex (5206 chars, byte-identical to core/JS).
+        """
+        case = load_case(11)
+        key_b58 = case["fields"]["pq_key_auths"][0][0]
+        expected = case["expected_hex"]
+        self.assertEqual(len(expected), 5206, "expected_hex must be 5206 chars")
+
+        pk = PublicKeyVariant.from_object(key_b58)
+        self.assertEqual(pk.type, KEY_TYPE_MLDSA_87)
+        self.assertEqual(len(pk.data), 2592)
+        # base58 -> variant -> base58 round-trips to the original string
+        self.assertEqual(pk.to_public_key_string(), key_b58)
+
+        with pq_format(PQ_FORMAT_CURRENT):
+            auth = Permission(
+                weight_threshold=case["fields"]["weight_threshold"],
+                pq_key_auths=[(pk, 1)],
+            )
+            wire = bytes(auth)
+        self.assertEqual(wire.hex(), expected)
+
+    def test_case11_invalid_base58_key_rejected(self):
+        """The pre-fix invalid case 11 key fails base58 decode.
+
+        The old vendor key ``BTSMLD1234567890123456789012345678901234567890``
+        contains base58-excluded ``0`` chars and is too short, so from_object
+        must reject it (checksum / size), never silently emit wrong wire bytes.
+        """
+        bad_key = "BTSMLD1234567890123456789012345678901234567890"
+        with self.assertRaises(ValueError):
+            PublicKeyVariant.from_object(bad_key)
 
 
 if __name__ == "__main__":
