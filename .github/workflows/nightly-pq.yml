@@ -53,7 +53,7 @@ jobs:
       - name: Run citation check
         working-directory: ${{ github.workspace }}
         run: |
-          python3 ${{ github.workspace }}/../tooling/check_citations.py docs docs/references.json
+          python3 tooling/check_citations.py docs references.json
 
       - name: Record streak
         working-directory: ${{ github.workspace }}
