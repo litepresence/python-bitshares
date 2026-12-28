@@ -96,6 +96,8 @@ def encode_memo(
     hybrid: bool = False,
     backend: Optional[AbstractPQBackend] = None,
     recipient_classical_key: Optional[bytes] = None,
+    sender_key_id: Optional[bytes] = None,
+    recipient_key_id: Optional[bytes] = None,
 ) -> bytes:
     """Encrypt ``message`` for ``recipient_ek`` using an ephemeral ML-KEM key.
 
@@ -117,18 +119,36 @@ def encode_memo(
         Recipient's classical secp256k1 memo public key (33-byte compressed
         public key). Required when ``hybrid=True``; used to compute the
         classical ECDH shared secret. Ignored when ``hybrid=False``.
+    sender_key_id:
+        32-byte sender key id = SHA-384(tag || sender_memo_key_data)[:32].
+        Appended to the payload per the canonical core wire layout. Defaults
+        to 32 zero bytes when omitted (backward-compatible internal path).
+    recipient_key_id:
+        32-byte recipient key id = SHA-384(tag || recipient_memo_key_data)[:32].
+        Appended to the payload per the canonical core wire layout. Defaults
+        to 32 zero bytes when omitted.
 
     Returns
     -------
     bytes
-        Canonical binary PQ memo payload (version + sender ek + ct +
-        sender classical ephemeral pk + nonce + ciphertext || tag).
+        Canonical binary PQ memo payload:
+
+        version(1) || sender_ek(1568) || kem_ct(1568) ||
+        sender_classical_pub(33) || nonce(12) || ct+tag ||
+        sender_key_id(32) || recipient_key_id(32).
     """
     be = backend or get_backend()
     if nonce is None:
         nonce = os.urandom(AES_GCM_NONCE_LEN)
     if len(nonce) != AES_GCM_NONCE_LEN:
         raise PQMemoError("nonce must be %d bytes" % AES_GCM_NONCE_LEN)
+
+    if sender_key_id is not None and len(sender_key_id) != 32:
+        raise PQMemoError("sender_key_id must be 32 bytes")
+    if recipient_key_id is not None and len(recipient_key_id) != 32:
+        raise PQMemoError("recipient_key_id must be 32 bytes")
+    sender_key_id = sender_key_id or b"\x00" * 32
+    recipient_key_id = recipient_key_id or b"\x00" * 32
 
     # Gated field: only emit PQ memos when PQ serialization is active.
     # Pre-activation, refuse to emit PQ-only payloads to avoid lost memos.
@@ -183,6 +203,8 @@ def encode_memo(
         + classical_pk_bytes
         + nonce
         + ct_and_tag
+        + sender_key_id
+        + recipient_key_id
     )
 
 
@@ -218,6 +240,10 @@ def decode_memo_payload(
         + AES_GCM_NONCE_LEN
         + AES_GCM_TAG_LEN
     )
+    # Canonical core layout appends sender_key_id(32) || recipient_key_id(32).
+    # Legacy payloads omit them; accept both, read them when present.
+    KEY_ID_LEN = 32
+    KEY_IDS_LEN = 2 * KEY_ID_LEN
     if len(payload) < expected_len:
         raise PQMemoError("payload too short")
 
@@ -235,7 +261,17 @@ def decode_memo_payload(
     pos += SECP256K1_PUBKEY_LEN
     nonce = payload[pos : pos + AES_GCM_NONCE_LEN]
     pos += AES_GCM_NONCE_LEN
-    ciphertext_and_tag = payload[pos:]
+
+    # Canonical core layout appends sender_key_id(32) || recipient_key_id(32)
+    # after ct+tag. Legacy payloads omit them; accept both, read when present.
+    if len(payload) >= pos + KEY_IDS_LEN:
+        ct_and_tag = payload[pos : len(payload) - KEY_IDS_LEN]
+        sender_key_id = payload[len(payload) - KEY_IDS_LEN * 2 : len(payload) - KEY_IDS_LEN]
+        recipient_key_id = payload[len(payload) - KEY_IDS_LEN :]
+    else:
+        ct_and_tag = payload[pos:]
+        sender_key_id = None
+        recipient_key_id = None
 
     ss_pq = be.mlkem_decapsulate(recipient_dk, ciphertext)
 
@@ -271,8 +307,8 @@ def decode_memo_payload(
                            sender_classical_pub=sender_classical_pk)
         key = _derive_key(be, ss_pq, context)
 
-    ct = ciphertext_and_tag[:-AES_GCM_TAG_LEN]
-    tag = ciphertext_and_tag[-AES_GCM_TAG_LEN:]
+    ct = ct_and_tag[:-AES_GCM_TAG_LEN]
+    tag = ct_and_tag[-AES_GCM_TAG_LEN:]
     plaintext = be.aes_gcm_decrypt(key, nonce, ct, tag)
 
     checksum = plaintext[:CHECKSUM_LEN]
@@ -289,15 +325,24 @@ def encode_memo_dict(
     message: str = "",
     hybrid: bool = False,
     recipient_classical_key: Optional[bytes] = None,
+    sender_key_id: Optional[bytes] = None,
+    recipient_key_id: Optional[bytes] = None,
 ) -> dict:
     """Encode a PQ memo to a dict suitable for transfer operations.
 
-    Returns ``{"message": hex, "nonce": str, "version": int, "from_ek": hex,
-    "to_ek": hex, "ct": hex}``.
+    Returns ``{"message": hex, "nonce": hex, "version": int, "from_ek": hex,
+    "to_ek": hex, "ct": hex, "sender_key_id": hex, "recipient_key_id": hex}``.
+
+    ``nonce`` is hex-encoded raw bytes (not a decimal string) so the wire
+    bytes round-trip exactly. ``sender_key_id``/``recipient_key_id`` are the
+    32-byte SHA-384(tag || memo_key_data)[:32] key ids from the canonical
+    core wire layout; they default to 32 zero bytes when omitted.
     """
     be = get_backend()
     if nonce is None:
         nonce = os.urandom(AES_GCM_NONCE_LEN)
+    if len(nonce) != AES_GCM_NONCE_LEN:
+        raise PQMemoError("nonce must be %d bytes" % AES_GCM_NONCE_LEN)
     ek, _dk = be.mlkem_keypair()
     ss_pq, ciphertext = be.mlkem_encapsulate(recipient_ek)
 
@@ -328,11 +373,21 @@ def encode_memo_dict(
         :CHECKSUM_LEN
     ] + message.encode("utf8")
     ct_and_tag = be.aes_gcm_encrypt(key, nonce, plaintext)
+    ct = ct_and_tag[0]
+    tag = ct_and_tag[1]
+    sender_key_id = sender_key_id or b"\x00" * 32
+    recipient_key_id = recipient_key_id or b"\x00" * 32
+    if len(sender_key_id) != 32:
+        raise PQMemoError("sender_key_id must be 32 bytes")
+    if len(recipient_key_id) != 32:
+        raise PQMemoError("recipient_key_id must be 32 bytes")
     return {
-        "message": (ct_and_tag[0] + ct_and_tag[1]).hex(),
-        "nonce": str(int.from_bytes(nonce, "big")),
+        "message": (ct + tag).hex(),
+        "nonce": nonce.hex(),
         "version": PQ_MEMO_VERSION,
         "from_ek": from_ek,
         "to_ek": recipient_ek.hex(),
         "ct": ciphertext.hex(),
+        "sender_key_id": sender_key_id.hex(),
+        "recipient_key_id": recipient_key_id.hex(),
     }

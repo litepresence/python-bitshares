@@ -22,10 +22,12 @@ from bitsharesbase.pq.authority import is_authority_impossible, satisfy_authorit
 from bitsharesbase.pq.backend import AbstractPQBackend, BackendUnavailable
 from bitsharesbase.pq.memo import (
     encode_memo,
+    encode_memo_dict,
     decode_memo_payload,
     PQ_MEMO_VERSION,
     MLKEM_1024_EK_LEN,
     MLKEM_1024_CT_LEN,
+    AES_GCM_NONCE_LEN,
 )
 from bitsharesbase.pq.pq_format import PQ_FORMAT_CURRENT, pq_format
 from bitsharesbase.pq.kdf import (
@@ -304,7 +306,9 @@ class TestPQMemoKATs(unittest.TestCase):
             + 12
             + 16
             + len(b"AES-256-GCM PQ memo plaintext")
-            + 4,
+            + 4
+            + 32  # sender_key_id
+            + 32,  # recipient_key_id
         )
         decoded = decode_memo_payload(payload, self.dk, self.ek, backend=self.backend)
         self.assertEqual(decoded, b"AES-256-GCM PQ memo plaintext")
@@ -325,10 +329,63 @@ class TestPQMemoKATs(unittest.TestCase):
     def test_memo_tamper_detection(self):
         with pq_format(PQ_FORMAT_CURRENT):
             payload = encode_memo(self.ek, message=b"tamper me", backend=self.backend)
+        # Tamper a byte inside the ct+tag region (not the trailing key ids),
+        # so GCM authentication must reject it.
+        ct_tag_start = (
+            1
+            + MLKEM_1024_EK_LEN
+            + MLKEM_1024_CT_LEN
+            + 33  # classical pubkey
+            + 12  # nonce
+        )
         tampered = bytearray(payload)
-        tampered[-1] ^= 0xFF
+        tampered[ct_tag_start] ^= 0xFF
         with self.assertRaises(Exception):
             decode_memo_payload(bytes(tampered), self.dk, self.ek, backend=self.backend)
+
+    def test_memo_round_trip_includes_key_ids(self):
+        with pq_format(PQ_FORMAT_CURRENT):
+            payload = encode_memo(
+                self.ek,
+                message=b"round trip with key ids",
+                backend=self.backend,
+                sender_key_id=b"\x11" * 32,
+                recipient_key_id=b"\x22" * 32,
+            )
+        # Canonical layout: version(1) + ek(1568) + ct(1568) + classical(33) +
+        # nonce(12) + ct+tag + sender_key_id(32) + recipient_key_id(32)
+        self.assertEqual(
+            len(payload),
+            1
+            + MLKEM_1024_EK_LEN
+            + MLKEM_1024_CT_LEN
+            + 33  # classical pubkey
+            + 12  # nonce
+            + 16  # GCM tag
+            + len(b"round trip with key ids") + 4  # checksum + message
+            + 32  # sender_key_id
+            + 32,  # recipient_key_id
+        )
+        decoded = decode_memo_payload(payload, self.dk, self.ek, backend=self.backend)
+        self.assertEqual(decoded, b"round trip with key ids")
+
+    def test_memo_dict_nonce_is_hex_not_decimal(self):
+        with pq_format(PQ_FORMAT_CURRENT):
+            d = encode_memo_dict(
+                self.ek,
+                message="dict memo",
+                sender_key_id=b"\x33" * 32,
+                recipient_key_id=b"\x44" * 32,
+            )
+        self.assertEqual(d["version"], PQ_MEMO_VERSION)
+        self.assertEqual(len(d["nonce"]), 24)  # 12 bytes hex
+        self.assertEqual(len(d["sender_key_id"]), 64)  # 32 bytes hex
+        self.assertEqual(len(d["recipient_key_id"]), 64)  # 32 bytes hex
+        self.assertEqual(d["sender_key_id"], ("\x33" * 32).encode().hex())
+        self.assertEqual(d["recipient_key_id"], ("\x44" * 32).encode().hex())
+        # nonce must be hex (24 hex chars), not a decimal string
+        int(d["nonce"], 16)  # must be parseable as hex
+        self.assertEqual(len(bytes.fromhex(d["nonce"])), AES_GCM_NONCE_LEN)
 
 
 class TestBrainkeyDerivation(unittest.TestCase):
