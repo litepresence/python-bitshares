@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import hashlib
 import json
 
 from collections import OrderedDict
@@ -305,11 +306,17 @@ class Permission(GrapheneObject):
                     key = PublicKeyVariant.fromObject(key)
                 pq_keys.append((key, Uint16(weight)))
 
-            # Core's public_key_type::operator< (types.hpp:181) compares raw
-            # 33-byte public_key_data bytes, NOT address hash. Sort here so
-            # the encoder produces byte-identical authority bytes for
-            # multi-key classical authorities (matches C++ wire format).
-            classical_keys.sort(key=lambda pair: bytes(pair[0]))
+            # Core's public_key_type::operator< (types.cpp:78-81) orders keys
+            # by address hash: address(p1) < address(p2) = ripemd160(sha512(key)).
+            # (C++ address.cpp:80-83: addr = ripemd160(sha512(key.data(), key.size())).)
+            # Python sorts classical keys by the same address hash so the encoder
+            # produces byte-identical authority bytes for multi-key classical
+            # authorities (matches C++ wire format).
+            classical_keys.sort(
+                key=lambda pair: hashlib.new(
+                    "ripemd160", hashlib.sha512(bytes(pair[0])).digest()
+                ).digest()
+            )
             pq_keys.sort(key=lambda pair: (pair[0].type, pair[0].data))
 
             address_auths = sorted(

@@ -114,19 +114,27 @@ class TestAuthorityWireBytes(unittest.TestCase):
         self.assertEqual(len(wire), 7)
         self.assertEqual(wire.hex(), "01000000000000")
 
-    def test_multi_key_authority_sorted_by_raw_bytes(self):
-        """Multi-key classical authority sorts key_auths by raw key bytes,
-        matching core's public_key_type::operator< (types.hpp:181).
+    def test_multi_key_authority_sorted_by_address_hash(self):
+        """Multi-key classical authority sorts key_auths by address hash
+        (ripemd160(sha512(key))), matching core's public_key_type::operator<.
 
-        KEY_B has lower raw bytes than KEY_A, so raw-byte sort emits
-        [KEY_B, KEY_A].
+        C++ (types.cpp:78-81, address.cpp:80-83) orders keys by address hash,
+        NOT raw 33-byte public_key_data bytes. KEY_A and KEY_B are chosen so
+        raw-byte order DIVERGES from address-hash order:
+
+          - raw bytes:   KEY_B < KEY_A  (0x1c < 0x2c at byte 1)
+          - address hash: KEY_A < KEY_B
+
+        Python must therefore emit [KEY_A, KEY_B] (address-hash order), which
+        is what C++ serializes on the wire.
         """
-        # KEY_A: raw=022cbd...  (raw > KEY_B)
-        # KEY_B: raw=021c82...  (raw < KEY_A)
+        # KEY_A: raw=022cbd...   (raw > KEY_B, but addr_hash(KEY_A) < addr_hash(KEY_B))
+        # KEY_B: raw=021c82...   (raw < KEY_A, but addr_hash(KEY_B) > addr_hash(KEY_A))
         KEY_A = "022cbd97189a6f211e981fd0788e9c9a2a0b94f6eb2ec0a28258149afc019236d6"
         KEY_B = "021c820447d8d6a4c03da2925c9353c2afb14aa1ce2da9ecfd9800354bfbe3c3d6"
 
-        # Input in address order (KEY_A, KEY_B); output must be raw-byte order (KEY_B, KEY_A).
+        # Input in address order (KEY_A, KEY_B); output must be address-hash
+        # order (KEY_A first), NOT raw-byte order (KEY_B first).
         auth = Permission(
             weight_threshold=1,
             key_auths=[(KEY_A, 1), (KEY_B, 1)],
@@ -134,14 +142,14 @@ class TestAuthorityWireBytes(unittest.TestCase):
         wire = bytes(auth)
 
         # Expected: weight_threshold=1 || account_auths=0 || key_auths=2 entries
-        #   [KEY_B(33B) weight=1] [KEY_A(33B) weight=1] || address_auths=0 || pq_key_auths=0
+        #   [KEY_A(33B) weight=1] [KEY_B(33B) weight=1] || address_auths=0 || pq_key_auths=0
         EXPECTED_HEX = (
             "01000000"  # weight_threshold = 1 (uint32 LE)
             + "00"  # account_auths: empty map
             + "02"  # key_auths: 2 entries
-            + KEY_B  # entry 1 key: 33 bytes (raw-byte order: KEY_B first)
+            + KEY_A  # entry 1 key: 33 bytes (address-hash order: KEY_A first)
             + "0100"  # entry 1 weight = 1 (uint16 LE)
-            + KEY_A  # entry 2 key: 33 bytes
+            + KEY_B  # entry 2 key: 33 bytes
             + "0100"  # entry 2 weight = 1 (uint16 LE)
             + "00"  # address_auths: empty map
             # pq_key_auths is pq_gated and emits zero bytes in legacy format
