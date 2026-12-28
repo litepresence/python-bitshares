@@ -14,7 +14,11 @@ import unittest
 
 from bitsharesbase.pq import get_backend
 from bitsharesbase.pq.wallet import WalletV2, WalletV2Error, WalletV2Locked
-from bitsharesbase.pq.variants import PublicKeyVariant, KEY_TYPE_MLDSA_87
+from bitsharesbase.pq.variants import (
+    PublicKeyVariant,
+    KEY_TYPE_MLDSA_87,
+    KemKeyVariant,
+)
 
 # A throwaway ML-DSA public key used only as a key identifier in the wallet.
 TEST_PUBKEY = PublicKeyVariant((KEY_TYPE_MLDSA_87, bytes([0x11] * 2592)))
@@ -288,3 +292,84 @@ class TestWalletV2PqKeyPersistence(unittest.TestCase):
         self.assertTrue(w.locked)
         with self.assertRaises(WalletV2Locked):
             w.get_pq_key(TEST_PUBKEY)
+
+
+class TestWalletV2PqMemoKey(unittest.TestCase):
+    """PQ memo key import/export (SDK-9)."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="bitshares-wallet-pqmemo-")
+
+    def _path(self, name):
+        return os.path.join(self.tmpdir, name)
+
+    def _make_kem_b58(self):
+        """Generate a valid BTSKEM-prefixed base58 key string."""
+        return KemKeyVariant(bytes([0xAB] * 1568)).to_kem_string()
+
+    def test_import_export_pq_memo_key(self):
+        """import_pq_memo_key stores; export_pq_memo_key returns it."""
+        path = self._path("wallet_memo.json")
+        w = WalletV2.create("correct passphrase", path=path)
+        kem_b58 = self._make_kem_b58()
+        self.assertTrue(kem_b58.startswith("BTSKEM"))
+        w.import_pq_memo_key(kem_b58)
+        self.assertEqual(w.export_pq_memo_key(), kem_b58)
+
+    def test_export_returns_none_before_import(self):
+        """export_pq_memo_key returns None when no key imported."""
+        w = WalletV2.create("correct passphrase")
+        self.assertIsNone(w.export_pq_memo_key())
+
+    def test_import_rejects_invalid_key(self):
+        """import_pq_memo_key rejects non-BTSKEM strings."""
+        path = self._path("wallet_memo_bad.json")
+        w = WalletV2.create("correct passphrase", path=path)
+        with self.assertRaises(ValueError):
+            w.import_pq_memo_key("BTSMLD" + "0" * 100)
+
+    def test_import_rejects_when_locked(self):
+        """import_pq_memo_key raises WalletV2Locked when locked."""
+        path = self._path("wallet_memo_lock.json")
+        w = WalletV2.create("correct passphrase", path=path)
+        w.lock()
+        with self.assertRaises(WalletV2Locked):
+            w.import_pq_memo_key(self._make_kem_b58())
+
+    def test_export_rejects_when_locked(self):
+        """export_pq_memo_key raises WalletV2Locked when locked."""
+        path = self._path("wallet_memo_export_lock.json")
+        w = WalletV2.create("correct passphrase", path=path)
+        w.import_pq_memo_key(self._make_kem_b58())
+        w.lock()
+        with self.assertRaises(WalletV2Locked):
+            w.export_pq_memo_key()
+
+    def test_pq_memo_key_survives_save_load(self):
+        """PQ memo key persists through save/load/lock/unlock cycle."""
+        path = self._path("wallet_memo_persist.json")
+        kem_b58 = self._make_kem_b58()
+        w = WalletV2.create("correct passphrase", path=path)
+        w.import_pq_memo_key(kem_b58)
+        w.save(path)
+        w.lock()
+
+        w2 = WalletV2.load(path)
+        self.assertTrue(w2.locked)
+        with self.assertRaises(WalletV2Locked):
+            w2.export_pq_memo_key()  # locked: can't export
+
+        w2.unlock("correct passphrase")
+        self.assertFalse(w2.locked)
+        self.assertEqual(w2.export_pq_memo_key(), kem_b58)
+
+    def test_file_format_records_pq_memo_key(self):
+        """Wallet JSON file includes pq_memo_key field."""
+        path = self._path("wallet_memo_format.json")
+        kem_b58 = self._make_kem_b58()
+        w = WalletV2.create("correct passphrase", path=path)
+        w.import_pq_memo_key(kem_b58)
+        w.save(path)
+        with open(path) as f:
+            data = json.load(f)
+        self.assertEqual(data["pq_memo_key"], kem_b58)

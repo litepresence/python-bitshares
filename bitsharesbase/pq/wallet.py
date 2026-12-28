@@ -92,6 +92,7 @@ class WalletV2:
         self._master_ct: Optional[dict] = None  # {nonce, ct, tag} hex
         self._keys: dict[str, dict] = {}  # pubkey -> {nonce, ct, tag} hex
         self._pq_keys: dict[str, dict] = {}  # pubkey -> {nonce, ct, tag} hex (PQ keys)
+        self._pq_memo_key: Optional[str] = None  # BTSKEM-prefixed base58 PQ memo key
         self._path: Optional[str] = None
 
     # ---- creation ---------------------------------------------------------
@@ -307,6 +308,37 @@ class WalletV2:
             )
         self.add_pq_key(seed, public_key)
 
+    def import_pq_memo_key(self, memo_key_b58: str) -> None:
+        """Import a PQ memo key (BTSKEM-prefixed base58) into the wallet.
+
+        Validates the BTSKEM prefix and checksum, then stores the key string
+        for later export via :meth:`export_pq_memo_key`. The memo key is a
+        public key (ML-KEM-1024 encapsulation key) — no private key is
+        required.
+
+        :param memo_key_b58: BTSKEM-prefixed base58 PQ memo key.
+        :raises WalletV2Locked: if the wallet is locked.
+        :raises ValueError: if the key string is not a valid BTSKEM key.
+        """
+        if self._locked:
+            raise WalletV2Locked("wallet is locked")
+        from .variants import KemKeyVariant
+
+        # Validate the BTSKEM key format (prefix + SHA-384 checksum).
+        KemKeyVariant.from_kem_string(memo_key_b58)
+        self._pq_memo_key = memo_key_b58
+
+    def export_pq_memo_key(self) -> Optional[str]:
+        """Export the stored PQ memo key (BTSKEM-prefixed base58).
+
+        Returns ``None`` if no PQ memo key has been imported.
+
+        :raises WalletV2Locked: if the wallet is locked.
+        """
+        if self._locked:
+            raise WalletV2Locked("wallet is locked")
+        return self._pq_memo_key
+
     # ---- persistence ------------------------------------------------------
 
     def save(self, path: Optional[str] = None) -> None:
@@ -329,6 +361,7 @@ class WalletV2:
             "master_key": self._master_ct,
             "keys": self._keys,
             "pq_keys": self._pq_keys,
+            "pq_memo_key": self._pq_memo_key,
         }
         with open(path, "w") as f:
             json.dump(data, f)
@@ -353,6 +386,7 @@ class WalletV2:
         self._master_ct = data["master_key"]
         self._keys = data.get("keys", {})
         self._pq_keys = data.get("pq_keys", {})
+        self._pq_memo_key = data.get("pq_memo_key")
         self._locked = True
         self._master_key = None
         self._path = path
