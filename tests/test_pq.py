@@ -44,7 +44,11 @@ from bitsharesbase.pq.brainkey import (
     ROLES,
 )
 
-from bitshares.transactionbuilder import _pq_hybrid_leg_digest
+from bitshares.transactionbuilder import (
+    _pq_hybrid_leg_digest,
+    _pq_leg_digest,
+    _pq_per_key_digest,
+)
 
 pytest.importorskip(
     "cryptography.hazmat.primitives.asymmetric.mldsa",
@@ -683,3 +687,130 @@ class TestPQHybridDigest(unittest.TestCase):
             self.CHAIN_ID, bytes.fromhex("99" * 32), self.CLASSICAL_SIG, self.KEY_REF
         )
         self.assertNotEqual(d1, d3)
+
+
+class TestPQDigestGoldenVector(unittest.TestCase):
+    """EVID-9: cross-repo golden wire vector for PQ digest.
+
+    Loads the C++-produced fixture (vendored verbatim from
+    bitshares-core tests/fixtures/wire/pq_digest_golden.json) and asserts
+    Python matches the committed bytes byte-for-byte. Python does not
+    re-derive; it calls its own library functions and compares to the fixture.
+
+    Case A (tag 0, ML-DSA-87):
+      per_key_digest = _pq_per_key_digest(_pq_leg_digest(chain_id, tx_digest), key_ref)
+      asserted == fixture case_a_tag_0.per_key_digest_hex
+      ML-DSA-87 signature self-verifies over per_key_digest.
+
+    Case B (tag 3, Hybrid):
+      _pq_hybrid_leg_digest(chain_id, tx_digest, classical_sig, key_ref)
+      asserted == fixture case_b_tag_3.hybrid_leg_digest_hex
+      ML-DSA-87 signature self-verifies over hybrid_leg_digest.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        import os
+
+        fixture_path = os.path.join(
+            os.path.dirname(__file__), "fixtures", "pq_digest_golden.json"
+        )
+        with open(fixture_path) as f:
+            cls.fixture = json.load(f)
+
+    def test_fixture_structure_and_sizes(self):
+        fx = self.fixture
+        self.assertEqual(fx["evid"], "EVID-9")
+        self.assertEqual(len(fx["chain_id_hex"]), 64)  # 32 bytes
+        self.assertEqual(len(fx["tx_digest_hex"]), 64)
+        self.assertEqual(len(fx["key_ref_hex"]), 64)
+        self.assertEqual(
+            len(fx["ml_dsa_public_key_hex"]), 5184
+        )  # 2592 bytes
+
+        self.assertEqual(fx["case_a_tag_0"]["tag"], 0)
+        self.assertEqual(
+            len(fx["case_a_tag_0"]["per_key_digest_hex"]), 64
+        )  # 32 bytes
+        self.assertEqual(
+            len(fx["case_a_tag_0"]["mldsa_signature_hex"]), 9254
+        )  # 4627 bytes
+
+        self.assertEqual(fx["case_b_tag_3"]["tag"], 3)
+        self.assertEqual(
+            len(fx["case_b_tag_3"]["classical_sig_hex"]), 130
+        )  # 65 bytes
+        self.assertEqual(
+            len(fx["case_b_tag_3"]["hybrid_leg_digest_hex"]), 96
+        )  # 48 bytes
+        self.assertEqual(
+            len(fx["case_b_tag_3"]["mldsa_signature_hex"]), 9254
+        )  # 4627 bytes
+
+    def test_tag_0_per_key_digest_matches_cpp_fixture(self):
+        fx = self.fixture
+        chain_id = bytes.fromhex(fx["chain_id_hex"])
+        tx_digest = bytes.fromhex(fx["tx_digest_hex"])
+        key_ref = bytes.fromhex(fx["key_ref_hex"])
+
+        base_digest = _pq_leg_digest(chain_id, tx_digest)
+        self.assertEqual(len(base_digest), 32)
+        per_key_digest = _pq_per_key_digest(base_digest, key_ref)
+        self.assertEqual(len(per_key_digest), 32)
+        self.assertEqual(
+            per_key_digest.hex(),
+            fx["case_a_tag_0"]["per_key_digest_hex"],
+            "Python per-key digest must equal the C++ fixture (tag 0)",
+        )
+
+    def test_tag_3_hybrid_leg_digest_matches_cpp_fixture(self):
+        fx = self.fixture
+        chain_id = bytes.fromhex(fx["chain_id_hex"])
+        tx_digest = bytes.fromhex(fx["tx_digest_hex"])
+        classical_sig = bytes.fromhex(fx["case_b_tag_3"]["classical_sig_hex"])
+        key_ref = bytes.fromhex(fx["key_ref_hex"])
+
+        hybrid_digest = _pq_hybrid_leg_digest(
+            chain_id, tx_digest, classical_sig, key_ref
+        )
+        self.assertEqual(len(hybrid_digest), 48)
+        self.assertEqual(
+            hybrid_digest.hex(),
+            fx["case_b_tag_3"]["hybrid_leg_digest_hex"],
+            "Python hybrid leg digest must equal the C++ fixture (tag 3)",
+        )
+
+    def test_mldsa_87_signatures_verify_against_cpp_fixture(self):
+        from bitsharesbase.pq import get_backend
+
+        fx = self.fixture
+        be = get_backend()
+        chain_id = bytes.fromhex(fx["chain_id_hex"])
+        tx_digest = bytes.fromhex(fx["tx_digest_hex"])
+        key_ref = bytes.fromhex(fx["key_ref_hex"])
+        pk = bytes.fromhex(fx["ml_dsa_public_key_hex"])
+
+        # Case A: verify the C++ tag-0 ML-DSA-87 signature over the
+        # per-key digest using the C++ public key.
+        base_digest = _pq_leg_digest(chain_id, tx_digest)
+        per_key_digest = _pq_per_key_digest(base_digest, key_ref)
+        sig_a = bytes.fromhex(fx["case_a_tag_0"]["mldsa_signature_hex"])
+        self.assertEqual(len(sig_a), 4627)
+        self.assertTrue(
+            be.mldsa_verify(pk, per_key_digest, sig_a),
+            "tag 0 ML-DSA-87 signature must verify (C++ sig, Python verify)",
+        )
+
+        # Case B: verify the C++ tag-3 ML-DSA-87 signature over the hybrid
+        # leg digest using the C++ public key.
+        classical_sig = bytes.fromhex(fx["case_b_tag_3"]["classical_sig_hex"])
+        hybrid_digest = _pq_hybrid_leg_digest(
+            chain_id, tx_digest, classical_sig, key_ref
+        )
+        sig_b = bytes.fromhex(fx["case_b_tag_3"]["mldsa_signature_hex"])
+        self.assertEqual(len(sig_b), 4627)
+        self.assertTrue(
+            be.mldsa_verify(pk, hybrid_digest, sig_b),
+            "tag 3 ML-DSA-87 signature must verify (C++ sig, Python verify)",
+        )
