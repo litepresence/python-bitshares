@@ -25,6 +25,8 @@ import hashlib
 
 import ecdsa
 
+from .ecdsa_compat import compressed_pubkey
+
 # --- Published canary data (see docs/BSIP-149-ecdsa-canary.md) ---
 CANARY_SEED = "BTS-PQ-1 Canary Seed: 2026-12-08"
 CANARY_MESSAGE = "BTS-PQ-1 ECDSA Canary: The classical curve is broken"
@@ -69,7 +71,7 @@ def verify_canary() -> bool:
     sk = ecdsa.SigningKey.from_string(seed_hash, curve=ecdsa.SECP256k1)
 
     # Reproduce the compressed public key (33 bytes)
-    pub_key_bytes = sk.get_verifying_key().to_string("compressed")
+    pub_key_bytes = compressed_pubkey(sk.get_verifying_key())
 
     # Verify against the published base58 key
     expected_pub = _bts58_decode_pubkey(CANARY_PUBLIC_KEY_B58)

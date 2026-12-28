@@ -143,8 +143,10 @@ class CryptographyBackend(AbstractPQBackend):
         """Compute ECDH shared secret from secp256k1 private key ``sk`` and
         public key ``pk``.
         """
+        from .ecdsa_compat import verifying_key_from_bytes
+
         signing_key = SigningKey.from_string(sk, curve=SECP256k1)
-        verifying_key = VerifyingKey.from_string(pk, curve=SECP256k1)
+        verifying_key = verifying_key_from_bytes(pk)
         shared_point = signing_key.privkey.secret_multiplier * verifying_key.pubkey.point
         # Use x-coordinate as shared secret (32 bytes)
         return shared_point.x().to_bytes(32, "big")

@@ -38,6 +38,7 @@ from typing import Optional
 from ecdsa import SECP256k1, SigningKey, VerifyingKey
 
 from .backend import AbstractPQBackend
+from .ecdsa_compat import compressed_pubkey
 from .pq_format import PQ_FORMAT_CURRENT, get_pq_format
 from .registry import get_backend
 
@@ -144,7 +145,7 @@ def encode_memo(
     # Ephemeral classical secp256k1 key pair for hybrid ECDH.
     classical_sk = SigningKey.generate(curve=SECP256k1)
     classical_sk_bytes = classical_sk.to_string()
-    classical_pk_bytes = classical_sk.get_verifying_key().to_string("compressed")
+    classical_pk_bytes = compressed_pubkey(classical_sk.get_verifying_key())
 
     if hybrid:
         if recipient_classical_key is None:
@@ -307,7 +308,7 @@ def encode_memo_dict(
             )
         classical_sk = SigningKey.generate(curve=SECP256k1)
         classical_sk_bytes = classical_sk.to_string()
-        classical_pk_bytes = classical_sk.get_verifying_key().to_string("compressed")
+        classical_pk_bytes = compressed_pubkey(classical_sk.get_verifying_key())
         ss_classical = be.ecdh_shared_secret(
             classical_sk_bytes, recipient_classical_key
         )
