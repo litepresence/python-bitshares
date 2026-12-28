@@ -303,7 +303,7 @@ class Permission(GrapheneObject):
                     key = entry
                     weight = 1
                 if not isinstance(key, PublicKeyVariant):
-                    key = PublicKeyVariant.fromObject(key)
+                    key = PublicKeyVariant.from_object(key)
                 pq_keys.append((key, Uint16(weight)))
 
             # Core's public_key_type::operator< (types.cpp:78-81) orders keys

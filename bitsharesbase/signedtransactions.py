@@ -5,7 +5,7 @@ from graphenebase.signedtransactions import (
 
 from .chains import known_chains
 from .operations import Operation
-from .objects import PQGatedVector
+from .objects import PQGatedVector, isArgsThisClass
 from .pq.variants import SignatureVariant
 
 
@@ -37,10 +37,29 @@ class Signed_Transaction(GrapheneSigned_Transaction):
 
             super().__init__(*args, **kwargs)
 
-            # Store PQ signatures as a PQ-gated vector
+            # Store PQ signatures as a PQ-gated vector. Accept either
+            # ``SignatureVariant`` objects or plain dicts
+            # ``{"tag": int, "key_ref": hex, "sig": hex}`` as emitted by the
+            # wire fixtures / serializer.
             if pq_sigs is not None:
                 self.pq_signatures = PQGatedVector(
-                    [SignatureVariant(sig) if not isinstance(sig, SignatureVariant) else sig for sig in pq_sigs]
+                    [
+                        sig
+                        if isinstance(sig, SignatureVariant)
+                        else SignatureVariant(
+                            int(sig["tag"]),
+                            bytes.fromhex(sig["key_ref"]),
+                            bytes.fromhex(sig["sig"]),
+                        )
+                        for sig in pq_sigs
+                    ]
                 )
             else:
                 self.pq_signatures = PQGatedVector([])
+
+            # Add pq_signatures to self.data for __bytes__ serialization.
+            # Core wire order: ...signatures, pq_signatures. Appending to the
+            # OrderedDict places it after signatures, matching core's
+            # signed_transaction wire format.
+            if hasattr(self, 'data') and self.data is not None:
+                self.data['pq_signatures'] = self.pq_signatures

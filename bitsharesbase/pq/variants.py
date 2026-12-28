@@ -230,6 +230,70 @@ class PublicKeyVariant:
         return bytes(self)
 
     @classmethod
+    def from_object(cls, obj) -> "PublicKeyVariant":
+        """Create a PublicKeyVariant from a serializer/plain-object form.
+
+        Accepts:
+          * a base58 PQ key string (BTSMLD, BTSMLD65, BTSLHS, BTSCOM prefix) —
+            decoded via ``_base58_check_decode`` into ``(type_id, data)``;
+          * a ``(type_id, data)`` tuple/list (serializer static_variant form);
+          * another ``PublicKeyVariant`` (returned as-is).
+
+        Rejects reserved tag 1 (ML-DSA-65). Validates exact data sizes via
+        ``__init__`` (KEY_TYPE_SIZES).
+        """
+        if isinstance(obj, PublicKeyVariant):
+            return obj
+        if isinstance(obj, str):
+            # Match longest PQ prefix first so BTSMLD65 wins over BTSMLD.
+            prefix = None
+            for candidate in sorted(TYPE_BY_PREFIX, key=len, reverse=True):
+                if obj.startswith(candidate):
+                    prefix = candidate
+                    break
+            if prefix is None:
+                raise ValueError(
+                    "unknown base58 key prefix for %r. "
+                    "Expected BTSMLD, BTSMLD65, BTSLHS, or BTSCOM."
+                    % (obj,)
+                )
+            if not obj.startswith(prefix):
+                raise ValueError(
+                    "Expecting key to begin with %s, got %r" % (prefix, obj)
+                )
+            body = obj[len(prefix) :]
+            use_sha384 = True
+            payload = _base58_check_decode(body, use_sha384)
+            if len(payload) < 1:
+                raise ValueError("decoded payload too short (missing tag)")
+            type_id = payload[0]
+            data = payload[1:]
+
+            if prefix not in TYPE_BY_PREFIX:
+                raise ValueError("unknown base58 key prefix %r" % (prefix,))
+            expected_type = TYPE_BY_PREFIX[prefix]
+            if type_id != expected_type:
+                raise ValueError(
+                    "PQ public key prefix %s does not match tag %d"
+                    % (prefix, type_id)
+                )
+
+            # Reject reserved tag 1 (ML-DSA-65) — not implemented
+            if type_id == KEY_TYPE_MLDSA_65:
+                raise ValueError(
+                    "PublicKeyVariant: reserved tag %r (ML-DSA-65) must not be decoded from base58"
+                    % (type_id,)
+                )
+
+            return cls((type_id, data))
+        if isinstance(obj, (tuple, list)) and len(obj) == 2:
+            return cls(obj)
+        raise ValueError(
+            "PublicKeyVariant.from_object expects a base58 PQ key string, "
+            "(type, data) tuple/list, or another PublicKeyVariant"
+        )
+
+    @classmethod
     def from_buffer(cls, buffer: Union[bytes, str]) -> "PublicKeyVariant":
         if isinstance(buffer, str):
             buffer = unhexlify(buffer)
@@ -390,6 +454,9 @@ class PublicKeyVariant:
         if not isinstance(other, PublicKeyVariant):
             return NotImplemented
         return self.type == other.type and self.data == other.data
+
+    def __hash__(self) -> int:
+        return hash((self._type, self._raw))
 
     def __repr__(self) -> str:
         return "PublicKeyVariant(type=%d, len=%d)" % (self.type, len(self.data))
