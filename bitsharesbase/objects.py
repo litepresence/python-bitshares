@@ -84,10 +84,12 @@ class Memo(GrapheneObject):
     """Memo field supporting both legacy and PQ formats (BSIP-139).
 
     Legacy format (pre-PQ): from, to, nonce, message (secp256k1 ECIES)
-    PQ format (post-PQ): adds gated pq_ciphertext field with canonical PQ payload
+    PQ format (post-PQ): version || sender_ek || kem_ct || nonce || aead_ct
 
-    The pq_ciphertext field is serialized only when pq_format is "current".
-    In legacy format, it emits zero bytes.
+    PQ wire format matches core's pq_memo_envelope::serialize():
+    version(1) || sender_ek(1568) || kem_ct(1568) || nonce(12) || aead_ct
+    sender_classical_pub, sender_key_id, recipient_key_id are metadata only
+    and are NOT serialized to the wire.
     """
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
@@ -108,16 +110,33 @@ class Memo(GrapheneObject):
                         ]
                     )
                 )
-            elif "pq_ciphertext" in kwargs and kwargs["pq_ciphertext"]:
-                # PQ memo path - gated field (PQGatedValue, not Optional)
+            elif "sender_ek" in kwargs:
+                # PQ memo path - canonical wire format matching core
+                # version || sender_ek(1568) || kem_ct(1568) || nonce(12) || aead_ct
+                sender_ek = kwargs["sender_ek"]
+                kem_ct = kwargs["kem_ct"]
+                nonce = kwargs["nonce"]
+                aead_ct = kwargs["aead_ct"]
+
+                # Store raw bytes directly - GrapheneObject.__bytes__ concatenates
+                # bytes(values) without varint prefix, matching core's wire format.
+                if isinstance(sender_ek, str):
+                    sender_ek = bytes.fromhex(sender_ek)
+                if isinstance(kem_ct, str):
+                    kem_ct = bytes.fromhex(kem_ct)
+                if isinstance(nonce, str):
+                    nonce = bytes.fromhex(nonce)
+                if isinstance(aead_ct, str):
+                    aead_ct = bytes.fromhex(aead_ct)
+
                 super().__init__(
                     OrderedDict(
                         [
-                            ("from", PublicKey(kwargs["from"], prefix=prefix)),
-                            ("to", PublicKey(kwargs["to"], prefix=prefix)),
-                            ("nonce", Uint64(int(kwargs["nonce"]))),
-                            ("message", Bytes(kwargs.get("message", b""))),
-                            ("pq_ciphertext", PQGatedValue(Bytes(kwargs["pq_ciphertext"]))),
+                            ("version", Uint8(1)),
+                            ("sender_ek", sender_ek),
+                            ("kem_ct", kem_ct),
+                            ("nonce", nonce),
+                            ("aead_ct", aead_ct),
                         ]
                     )
                 )

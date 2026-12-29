@@ -12,8 +12,7 @@ Canonical binary memo layout:
     0       1      version (0x01)
     1       1568   sender ephemeral ML-KEM-1024 encapsulation key
     1569    1568   ML-KEM-1024 ciphertext (encapsulated to recipient ek)
-    3137    33     sender ephemeral classical secp256k1 public key
-    3170    12     AES-GCM nonce
+    3137    12     AES-GCM nonce
     3182    var    AES-256-GCM ciphertext || 16-byte tag
 
 The GCM plaintext is the 4-byte SHA-256 checksum of the message followed by
@@ -22,11 +21,11 @@ a malleable append-only MAC.
 
 During the hybrid window the shared secret is
 HKDF-SHA-384(ss_classical || ss_pq, info=context, L=32); after sunset T only
-ss_pq is used. ``ss_classical`` is computed via ephemeral secp256k1 ECDH to
+ss_pq is used. ss_classical is computed via ephemeral secp256k1 ECDH to
 the recipient's classical memo key.
 
-When ``hybrid`` is False (pure PQ), the classical ephemeral key is 33 zero
-bytes and only ``ss_pq`` is used for key derivation.
+When hybrid is False (pure PQ), the classical ephemeral key is 33 zero
+bytes and only ss_pq is used for key derivation.
 """
 
 from __future__ import annotations
@@ -89,6 +88,99 @@ def _derive_key(
     )
 
 
+def decode_memo_payload(
+    payload: bytes,
+    recipient_dk: bytes,
+    recipient_ek: bytes,
+    hybrid: bool = False,
+    backend: Optional[AbstractPQBackend] = None,
+    recipient_classical_key: Optional[bytes] = None,
+) -> bytes:
+    """Decode a PQ memo envelope to plaintext.
+
+    Parses the canonical wire format:
+    version(1) || sender_ek(1568) || kem_ct(1568) || nonce(12) || aead_ct
+
+    recipient_ek is the recipient's ML-KEM-1024 encapsulation key;
+    it is bound into the KDF context so both public keys participate.
+
+    recipient_classical_key is the recipient's classical secp256k1 memo
+    private key (32-byte raw scalar). Required when hybrid=True; used
+    together with the sender's ephemeral classical public key (33 zero bytes
+    in pure-PQ mode) to recompute ss_classical.
+    """
+    be = backend or get_backend()
+    expected_len = (
+        1
+        + MLKEM_1024_EK_LEN
+        + MLKEM_1024_CT_LEN
+        + AES_GCM_NONCE_LEN
+        + AES_GCM_TAG_LEN
+    )
+    # Canonical core layout: version(1) || sender_ek(1568) || kem_ct(1568) ||
+    # nonce(12) || aead_ct. sender_classical_pub and key_ids are metadata,
+    # NOT on the wire.
+    if len(payload) < expected_len:
+        raise PQMemoError("payload too short")
+
+    pos = 0
+    version = payload[pos]
+    pos += 1
+    if version != PQ_MEMO_VERSION:
+        raise PQMemoError("unsupported memo version %d" % version)
+
+    sender_ek = payload[pos : pos + MLKEM_1024_EK_LEN]
+    pos += MLKEM_1024_EK_LEN
+    ciphertext = payload[pos : pos + MLKEM_1024_CT_LEN]
+    pos += MLKEM_1024_CT_LEN
+    nonce = payload[pos : pos + AES_GCM_NONCE_LEN]
+    pos += AES_GCM_NONCE_LEN
+
+    # Rest of payload is ct+tag (no key IDs on wire).
+    ct_and_tag = payload[pos:]
+
+    ss_pq = be.mlkem_decapsulate(recipient_dk, ciphertext)
+
+    if hybrid:
+        if recipient_classical_key is None:
+            raise PQMemoError(
+                "recipient_classical_key is required for hybrid memos"
+            )
+        if len(recipient_classical_key) != 32:
+            raise PQMemoError(
+                "recipient_classical_key must be 32 bytes (secp256k1 private key)"
+            )
+        # Verify sender's classical ephemeral key is valid (non-zero).
+        if all(b == 0 for b in sender_ek[:33]):
+            raise PQMemoError(
+                "hybrid memo missing sender classical ephemeral key"
+            )
+        ss_classical = be.ecdh_shared_secret(
+            recipient_classical_key, sender_ek[:33]
+        )
+        # Combine ss_classical || ss_pq via HKDF-SHA-384.
+        combined = ss_classical + ss_pq
+        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=True,
+                           sender_classical_pub=sender_ek[:33])
+        key = _derive_key(be, combined, context)
+    else:
+        # Pure PQ: classical key is zero bytes, only ss_pq used.
+        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=False,
+                           sender_classical_pub=b"\x00" * 33)
+        key = _derive_key(be, ss_pq, context)
+
+    ct = ct_and_tag[:-AES_GCM_TAG_LEN]
+    tag = ct_and_tag[-AES_GCM_TAG_LEN:]
+    plaintext = be.aes_gcm_decrypt(key, nonce, ct, tag)
+
+    checksum = plaintext[:CHECKSUM_LEN]
+    message = plaintext[CHECKSUM_LEN:]
+    expected = hashlib.sha256(message).digest()[:CHECKSUM_LEN]
+    if checksum != expected:
+        raise PQMemoError("checksum verification failure")
+    return message
+
+
 def encode_memo(
     recipient_ek: bytes,
     nonce: Optional[bytes] = None,
@@ -96,10 +188,8 @@ def encode_memo(
     hybrid: bool = False,
     backend: Optional[AbstractPQBackend] = None,
     recipient_classical_key: Optional[bytes] = None,
-    sender_key_id: Optional[bytes] = None,
-    recipient_key_id: Optional[bytes] = None,
 ) -> bytes:
-    """Encrypt ``message`` for ``recipient_ek`` using an ephemeral ML-KEM key.
+    """Encrypt message for recipient_ek using an ephemeral ML-KEM key.
 
     Parameters
     ----------
@@ -110,45 +200,33 @@ def encode_memo(
     message:
         Plaintext memo bytes.
     hybrid:
-        During the hybrid window, combine ``ss_classical`` (classical ECDH)
-        with ``ss_pq`` (ML-KEM) via HKDF-SHA-384. After sunset, only
-        ``ss_pq`` is used.
+        During the hybrid window, combine ss_classical (classical ECDH)
+        with ss_pq (ML-KEM) via HKDF-SHA-384. After sunset, only ss_pq
+        is used.
     backend:
         PQ backend to use. Defaults to the active backend.
     recipient_classical_key:
         Recipient's classical secp256k1 memo public key (33-byte compressed
-        public key). Required when ``hybrid=True``; used to compute the
-        classical ECDH shared secret. Ignored when ``hybrid=False``.
-    sender_key_id:
-        32-byte sender key id = SHA-384(tag || sender_memo_key_data)[:32].
-        Appended to the payload per the canonical core wire layout. Defaults
-        to 32 zero bytes when omitted (backward-compatible internal path).
-    recipient_key_id:
-        32-byte recipient key id = SHA-384(tag || recipient_memo_key_data)[:32].
-        Appended to the payload per the canonical core wire layout. Defaults
-        to 32 zero bytes when omitted.
+        public key). Required when hybrid=True; used to compute the
+        classical ECDH shared secret. Ignored when hybrid=False.
 
     Returns
     -------
     bytes
-        Canonical binary PQ memo payload:
+        Canonical binary PQ memo payload matching core's
+        pq_memo_envelope.serialize():
 
         version(1) || sender_ek(1568) || kem_ct(1568) ||
-        sender_classical_pub(33) || nonce(12) || ct+tag ||
-        sender_key_id(32) || recipient_key_id(32).
+        nonce(12) || aead_ct
+
+        sender_classical_pub, sender_key_id, recipient_key_id are metadata
+        and are NOT serialized to the wire.
     """
     be = backend or get_backend()
     if nonce is None:
         nonce = os.urandom(AES_GCM_NONCE_LEN)
     if len(nonce) != AES_GCM_NONCE_LEN:
         raise PQMemoError("nonce must be %d bytes" % AES_GCM_NONCE_LEN)
-
-    if sender_key_id is not None and len(sender_key_id) != 32:
-        raise PQMemoError("sender_key_id must be 32 bytes")
-    if recipient_key_id is not None and len(recipient_key_id) != 32:
-        raise PQMemoError("recipient_key_id must be 32 bytes")
-    sender_key_id = sender_key_id or b"\x00" * 32
-    recipient_key_id = recipient_key_id or b"\x00" * 32
 
     # Gated field: only emit PQ memos when PQ serialization is active.
     # Pre-activation, refuse to emit PQ-only payloads to avoid lost memos.
@@ -196,127 +274,15 @@ def encode_memo(
     ciphertext_and_tag = be.aes_gcm_encrypt(key, nonce, plaintext)
     ct_and_tag = ciphertext_and_tag[0] + ciphertext_and_tag[1]
 
+    # Canonical core wire format: version || sender_ek || kem_ct || nonce || aead_ct
+    # sender_classical_pub and key_ids are metadata, NOT on the wire.
     return (
         bytes([PQ_MEMO_VERSION])
         + ek
         + ciphertext
-        + classical_pk_bytes
         + nonce
         + ct_and_tag
-        + sender_key_id
-        + recipient_key_id
     )
-
-
-def decode_memo_payload(
-    payload: bytes,
-    recipient_dk: bytes,
-    recipient_ek: bytes,
-    hybrid: bool = False,
-    backend: Optional[AbstractPQBackend] = None,
-    recipient_classical_key: Optional[bytes] = None,
-) -> bytes:
-    """Decode a full canonical PQ memo payload to plaintext.
-
-    Parses the version / sender ek / ciphertext / sender classical ephemeral
-    pk / nonce / ct||tag layout, decapsulates the shared secret, decrypts with
-    AES-256-GCM, and verifies the SHA-256 checksum authenticated by GCM.
-
-    ``recipient_ek`` is the recipient's own ML-KEM-1024 encapsulation key; it
-    is bound into the key-derivation context so both public keys participate
-    (BSIP-139 binding requirement).
-
-    ``recipient_classical_key`` is the recipient's classical secp256k1 memo
-    private key (32-byte raw scalar). Required when ``hybrid=True``; used
-    together with the sender's ephemeral classical public key (carried in the
-    memo envelope) to recompute ``ss_classical``.
-    """
-    be = backend or get_backend()
-    expected_len = (
-        1
-        + MLKEM_1024_EK_LEN
-        + MLKEM_1024_CT_LEN
-        + SECP256K1_PUBKEY_LEN
-        + AES_GCM_NONCE_LEN
-        + AES_GCM_TAG_LEN
-    )
-    # Canonical core layout appends sender_key_id(32) || recipient_key_id(32).
-    # Legacy payloads omit them; accept both, read them when present.
-    KEY_ID_LEN = 32
-    KEY_IDS_LEN = 2 * KEY_ID_LEN
-    if len(payload) < expected_len:
-        raise PQMemoError("payload too short")
-
-    pos = 0
-    version = payload[pos]
-    pos += 1
-    if version != PQ_MEMO_VERSION:
-        raise PQMemoError("unsupported memo version %d" % version)
-
-    sender_ek = payload[pos : pos + MLKEM_1024_EK_LEN]
-    pos += MLKEM_1024_EK_LEN
-    ciphertext = payload[pos : pos + MLKEM_1024_CT_LEN]
-    pos += MLKEM_1024_CT_LEN
-    sender_classical_pk = payload[pos : pos + SECP256K1_PUBKEY_LEN]
-    pos += SECP256K1_PUBKEY_LEN
-    nonce = payload[pos : pos + AES_GCM_NONCE_LEN]
-    pos += AES_GCM_NONCE_LEN
-
-    # Canonical core layout appends sender_key_id(32) || recipient_key_id(32)
-    # after ct+tag. Legacy payloads omit them; accept both, read when present.
-    if len(payload) >= pos + KEY_IDS_LEN:
-        ct_and_tag = payload[pos : len(payload) - KEY_IDS_LEN]
-        sender_key_id = payload[len(payload) - KEY_IDS_LEN * 2 : len(payload) - KEY_IDS_LEN]
-        recipient_key_id = payload[len(payload) - KEY_IDS_LEN :]
-    else:
-        ct_and_tag = payload[pos:]
-        sender_key_id = None
-        recipient_key_id = None
-
-    ss_pq = be.mlkem_decapsulate(recipient_dk, ciphertext)
-
-    if hybrid:
-        if recipient_classical_key is None:
-            raise PQMemoError(
-                "recipient_classical_key is required for hybrid memos"
-            )
-        if len(recipient_classical_key) != 32:
-            raise PQMemoError(
-                "recipient_classical_key must be 32 bytes (secp256k1 private key)"
-            )
-        # Verify sender's classical ephemeral key is valid (non-zero).
-        if all(b == 0 for b in sender_classical_pk):
-            raise PQMemoError(
-                "hybrid memo missing sender classical ephemeral key"
-            )
-        ss_classical = be.ecdh_shared_secret(
-            recipient_classical_key, sender_classical_pk
-        )
-        # Combine ss_classical || ss_pq via HKDF-SHA-384.
-        combined = ss_classical + ss_pq
-        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=True,
-                           sender_classical_pub=sender_classical_pk)
-        key = _derive_key(be, combined, context)
-    else:
-        # Pure PQ: classical key is zero bytes, only ss_pq used.
-        if any(b != 0 for b in sender_classical_pk):
-            raise PQMemoError(
-                "pure-PQ memo must have zero classical ephemeral key"
-            )
-        context = _context(sender_ek, recipient_ek, ciphertext, hybrid=False,
-                           sender_classical_pub=sender_classical_pk)
-        key = _derive_key(be, ss_pq, context)
-
-    ct = ct_and_tag[:-AES_GCM_TAG_LEN]
-    tag = ct_and_tag[-AES_GCM_TAG_LEN:]
-    plaintext = be.aes_gcm_decrypt(key, nonce, ct, tag)
-
-    checksum = plaintext[:CHECKSUM_LEN]
-    message = plaintext[CHECKSUM_LEN:]
-    expected = hashlib.sha256(message).digest()[:CHECKSUM_LEN]
-    if checksum != expected:
-        raise PQMemoError("checksum verification failure")
-    return message
 
 
 def encode_memo_dict(
@@ -325,18 +291,14 @@ def encode_memo_dict(
     message: str = "",
     hybrid: bool = False,
     recipient_classical_key: Optional[bytes] = None,
-    sender_key_id: Optional[bytes] = None,
-    recipient_key_id: Optional[bytes] = None,
 ) -> dict:
     """Encode a PQ memo to a dict suitable for transfer operations.
 
-    Returns ``{"message": hex, "nonce": hex, "version": int, "from_ek": hex,
-    "to_ek": hex, "ct": hex, "sender_key_id": hex, "recipient_key_id": hex}``.
+    Returns {"sender_ek": hex, "kem_ct": hex, "nonce": hex,
+    "aead_ct": hex} matching Memo.__init__() input.
 
-    ``nonce`` is hex-encoded raw bytes (not a decimal string) so the wire
-    bytes round-trip exactly. ``sender_key_id``/``recipient_key_id`` are the
-    32-byte SHA-384(tag || memo_key_data)[:32] key ids from the canonical
-    core wire layout; they default to 32 zero bytes when omitted.
+    nonce is hex-encoded raw bytes (not a decimal string) so the wire
+    bytes round-trip exactly.
     """
     be = get_backend()
     if nonce is None:
@@ -375,19 +337,10 @@ def encode_memo_dict(
     ct_and_tag = be.aes_gcm_encrypt(key, nonce, plaintext)
     ct = ct_and_tag[0]
     tag = ct_and_tag[1]
-    sender_key_id = sender_key_id or b"\x00" * 32
-    recipient_key_id = recipient_key_id or b"\x00" * 32
-    if len(sender_key_id) != 32:
-        raise PQMemoError("sender_key_id must be 32 bytes")
-    if len(recipient_key_id) != 32:
-        raise PQMemoError("recipient_key_id must be 32 bytes")
     return {
-        "message": (ct + tag).hex(),
+        "sender_ek": ek.hex(),
+        "kem_ct": ciphertext.hex(),
         "nonce": nonce.hex(),
+        "aead_ct": (ct + tag).hex(),
         "version": PQ_MEMO_VERSION,
-        "from_ek": from_ek,
-        "to_ek": recipient_ek.hex(),
-        "ct": ciphertext.hex(),
-        "sender_key_id": sender_key_id.hex(),
-        "recipient_key_id": recipient_key_id.hex(),
     }
