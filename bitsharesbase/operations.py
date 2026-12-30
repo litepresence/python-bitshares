@@ -1823,7 +1823,6 @@ class Key_claim_operation(GrapheneObject):
                                 "balances_to_claim",
                                 Array([ObjectId(x, "key_balance") for x in kwargs["balances_to_claim"]]),
                             ),
-                            ("extensions", Set([])),
                         ]
                     )
                 )
