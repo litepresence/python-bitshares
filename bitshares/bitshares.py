@@ -183,6 +183,98 @@ class BitShares(AbstractGrapheneChain):
         return self.finalizeOp(op, account, "active", **kwargs)
 
     # -------------------------------------------------------------------------
+    # Key-addressed transfers (BTS-KA-1 / Fork 3)
+    # -------------------------------------------------------------------------
+    def transfer_to_key(self, from_account, bts1addr, amount, asset, memo="", **kwargs):
+        """
+        Transfer an asset to a post-quantum key hash (bts1 address).
+
+        :param str from_account: Sender account id or name
+        :param str bts1addr: bts1 bech32m address (20-byte PQ key hash)
+        :param float amount: Amount to transfer
+        :param str asset: Asset symbol or id
+        :param str memo: (optional) Memo message
+        :param str account: (optional) the source account for the transfer
+            if not ``default_account``
+        """
+        from .operations import Key_transfer_operation
+        from .pq.address import parse_pq_address
+
+        if not from_account:
+            if "default_account" in self.config:
+                from_account = self.config["default_account"]
+        if not from_account:
+            raise ValueError("You need to provide a from_account")
+
+        from_account = Account(from_account, blockchain_instance=self)
+        amount = Amount(amount, asset, blockchain_instance=self)
+
+        key_hash = parse_pq_address(bts1addr)
+
+        op = Key_transfer_operation(
+            **{
+                "fee": {"amount": 0, "asset_id": "1.3.0"},
+                "from": from_account["id"],
+                "to_key_hash": key_hash,
+                "amount": {"amount": int(amount), "asset_id": amount.asset["id"]},
+                "memo": None,
+                "extensions": [],
+            }
+        )
+        return self.finalizeOp(op, from_account, "active", **kwargs)
+
+    def claim_key_balances(
+        self, deposit_account, balance_owner_key, balances_to_claim, **kwargs
+    ):
+        """
+        Claim key balances owned by a PQ key and sweep them into an account.
+
+        :param str deposit_account: Account id or name to receive the balances
+        :param str|list balance_owner_key: PQ public key (BTSMLD base58 or
+            [tag, data] pair) authorizing the claim
+        :param list balances_to_claim: List of key balance object ids to claim
+        """
+        from .operations import Key_claim_operation
+
+        deposit_account = Account(deposit_account, blockchain_instance=self)
+
+        op = Key_claim_operation(
+            **{
+                "fee": {"amount": 0, "asset_id": "1.3.0"},
+                "deposit_to_account": deposit_account["id"],
+                "balance_owner_key": balance_owner_key,
+                "balances_to_claim": balances_to_claim,
+                "extensions": [],
+            }
+        )
+        return self.finalizeOp(op, deposit_account, "active", **kwargs)
+
+    def create_key_account(self, name, key, fee_paying_account=None, **kwargs):
+        """
+        Create a new account bound to a PQ key.
+
+        :param str name: Account name to register
+        :param str|list key: PQ public key (BTSMLD base58 or [tag, data] pair)
+            binding owner/active authority
+        :param str fee_paying_account: Optional account id paying the name fee
+        """
+        from .operations import Key_account_create_operation
+
+        if not fee_paying_account:
+            fee_paying_account = self.config.get("default_account", None)
+
+        op = Key_account_create_operation(
+            **{
+                "fee": {"amount": 0, "asset_id": "1.3.0"},
+                "name": name,
+                "key": key,
+                "fee_paying_account": fee_paying_account,
+                "extensions": [],
+            }
+        )
+        return self.finalizeOp(op, fee_paying_account or name, "active", **kwargs)
+
+    # -------------------------------------------------------------------------
     # Account related calls
     # -------------------------------------------------------------------------
     def _store_keys(self, *args):
