@@ -28,9 +28,8 @@ from graphenebase.types import (
 )
 from graphenebase.types import Hash as GrapheneHash
 
-# Register key_balance object type (space 1, type 23) for ObjectId verification
-from graphenebase.types import ObjectId
-ObjectId.object_types["key_balance"] = 23
+# Object type registrations are in bitsharesbase.objecttypes
+from .objects import ObjectId
 
 from .account import PublicKey
 from .objects import (
@@ -1873,10 +1872,78 @@ class Key_account_create_operation(GrapheneObject):
                 )
 
 
+class Attest_anchor_operation(GrapheneObject):
+    """attest_anchor_operation (PWND / PQB merge).
+
+    A witness attests to a state anchor record. The witness is the fee payer
+    and is listed in both required authority sets, so authorization goes
+    through PQB's PQ-aware verify_authority path. No embedded signature.
+    """
+
+    def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+
+            with pq_format(PQ_FORMAT_CURRENT):
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("fee", Asset(kwargs["fee"])),
+                            ("extensions", Set([])),
+                            ("anchor_id", ObjectId(kwargs["anchor_id"], "state_anchor")),
+                            ("witness", ObjectId(kwargs["witness"], "account")),
+                        ]
+                    )
+                )
+
+
+class Dispute_anchor_operation(GrapheneObject):
+    """dispute_anchor_operation (PWND / PQB merge).
+
+    Disputes are not enabled — no proof format binds a dispute to the anchor
+    commitment. Evaluator rejects unconditionally (fail closed). Tag 85 is
+    reserved.
+    """
+
+    def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+
+            with pq_format(PQ_FORMAT_CURRENT):
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("fee", Asset(kwargs["fee"])),
+                            ("extensions", Set([])),
+                            ("anchor_id", ObjectId(kwargs["anchor_id"], "state_anchor")),
+                            ("object_id", ObjectId(kwargs["object_id"])),
+                            ("canonical_bytes", Bytes(kwargs["canonical_bytes"])),
+                            (
+                                "claimed_digest_contribution",
+                                Bytes(kwargs["claimed_digest_contribution"]),
+                            ),
+                            ("disputing_account", ObjectId(kwargs["disputing_account"], "account")),
+                        ]
+                    )
+                )
+
+
 # Backward-compatibility aliases
 Account_migrate_pq = Account_migrate_pq_operation
 Unblind_to_pq_account = Unblind_to_pq_account_operation
 Custom_operation = Custom
+Attest_anchor = Attest_anchor_operation
+Dispute_anchor = Dispute_anchor_operation
 
 
 fill_classmaps()

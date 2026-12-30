@@ -21,5 +21,6 @@ object_type["htlc"] = 16
 object_type["custom_authority"] = 17
 object_type["ticket"] = 18
 object_type["liquidity_pool"] = 19
+object_type["state_anchor"] = 20
 object_type["key_balance"] = 23
-object_type["OBJECT_TYPE_COUNT"] = 19
+object_type["OBJECT_TYPE_COUNT"] = 20

@@ -117,6 +117,9 @@ ops = [
     "key_transfer_operation",
     "key_claim_operation",
     "key_account_create_operation",
+    # 84-85: Prunable Witness Nodes (PWND) anchor operations
+    "attest_anchor_operation",
+    "dispute_anchor_operation",
 ]
 operations = {o: ops.index(o) for o in ops}
 
