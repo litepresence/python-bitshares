@@ -28,6 +28,9 @@ from bitsharesbase.pq.authority import (
     verify_account_authority as _verify_account_authority,
 )
 from bitsharesbase.pq.registry import get_backend
+from bitsharesbase.pq.memo import encode_memo
+from bitsharesbase.pq.receive_code import verify_receive_code
+from bitsharesbase.pq.pq_format import pq_format, PQ_FORMAT_CURRENT
 
 from .amount import Amount
 from .asset import Asset
@@ -448,4 +451,96 @@ class TransactionBuilder(GrapheneTransactionBuilder):
             )
             self.add_pq_signature(sig_variant)
 
-        return self
+    
+
+# ---- BTS-KA-1 key-addressed transfer memo helper (RK-3) --------------------
+
+def build_key_transfer_memo(
+    memo: str,
+    receive_code: bytes | None = None,
+    target_address: str | None = None,
+    explicit_ek: bytes | None = None,
+    backend=None,
+) -> dict:
+    """Build memo_data fields for a key_transfer operation (BTS-KA-1 RK-3).
+
+    For key-addressed transfers the classical ``from``/``to`` memo fields are
+    33 zero bytes each (spec section 5). The PQ memo key comes either from a
+    signed receive code (which this helper verifies fail-closed against the
+    target address) or from an explicit ML-KEM-1024 encapsulation key.
+
+    The canonical envelope (``pq_ciphertext``, matching bitsharesbase/pq/memo.py
+    and lib/ecc/src/pq_memo.js::encodePQMemoRaw byte-for-byte) is:
+
+        version(1) || sender_ek(1568) || kem_ct(1568) || nonce(12) || ct_and_tag
+
+    Args:
+        memo: plaintext memo message.
+        receive_code: BTS-KA-RECEIVE/v1 signed receive code (8791 bytes).
+        target_address: bts1 address the sender is targeting. Required when
+            ``receive_code`` is provided.
+        explicit_ek: ML-KEM-1024 encapsulation key (1568 bytes).
+        backend: optional PQ backend.
+
+    Returns:
+        Dict with ``from`` (33 zero bytes), ``to`` (33 zero bytes),
+        ``nonce`` (12-byte hex), ``message`` (ct_and_tag hex),
+        ``pq_ciphertext`` (full envelope hex).
+
+    Raises:
+        ValueError: if options are invalid or receive code verification fails.
+    """
+    has_code = receive_code is not None
+    has_ek = explicit_ek is not None
+    if has_code == has_ek:
+        raise ValueError(
+            "exactly one of receive_code or explicit_ek must be provided"
+        )
+
+    if has_code:
+        # Sender-side verification, fail closed (spec section 8.3): the code's
+        # identity key must hash to the targeted bts1 address and the binding
+        # signature must verify before any memo key is used.
+        if target_address is None:
+            raise ValueError("receive_code requires a target_address")
+        result = verify_receive_code(receive_code, target_address, backend=backend)
+        if not result["ok"]:
+            raise ValueError(f"receive code rejected: {result['reason']}")
+        recipient_ek = result["memo_ek"]
+    else:
+        recipient_ek = explicit_ek
+        if not isinstance(recipient_ek, (bytes, bytearray)) or len(recipient_ek) != 1568:
+            raise ValueError(
+                "explicit_ek must be 1568 bytes (ML-KEM-1024 encapsulation key)"
+            )
+
+    # Encode the memo using the recipient's encapsulation key.
+    # Key-transfer memos are pure-PQ (no hybrid classical leg) and require
+    # PQ_FORMAT_CURRENT so that the PQ memo wire format is emitted.
+    with pq_format(PQ_FORMAT_CURRENT):
+        envelope = encode_memo(
+            recipient_ek=bytes(recipient_ek),
+            message=memo.encode("utf8"),
+            hybrid=False,
+            backend=backend,
+        )
+
+    # Slice the canonical flat envelope:
+    #   version(1) || sender_ek(1568) || kem_ct(1568) || nonce(12) || ct_and_tag
+    OFF_SENDER_EK = 1
+    OFF_KEM_CT = OFF_SENDER_EK + 1568  # 1569
+    OFF_NONCE = OFF_KEM_CT + 1568  # 3137
+    OFF_CT_AND_TAG = OFF_NONCE + 12  # 3149
+
+    nonce = envelope[OFF_NONCE:OFF_CT_AND_TAG]
+    ct_and_tag = envelope[OFF_CT_AND_TAG:]
+
+    return {
+        "from": b"\x00" * 33,
+        "to": b"\x00" * 33,
+        "nonce": nonce.hex(),
+        "message": ct_and_tag.hex(),
+        "pq_ciphertext": envelope.hex(),
+    }
+
+    return self

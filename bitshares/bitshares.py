@@ -146,6 +146,24 @@ class BitShares(AbstractGrapheneChain):
         if not account:
             raise ValueError("You need to provide an account")
 
+        # Guard: key-addressed transfers (bts1 addresses) require the key_transfer
+        # operation (op 81), which is not yet available in graphenebase. Raise a
+        # clear error so callers use build_key_transfer_memo + manual op once
+        # WP-K2 lands, rather than silently creating a classical transfer.
+        try:
+            from bitsharesbase.pq.address import parse_pq_address
+
+            parse_pq_address(str(to))
+            raise ValueError(
+                "key-addressed transfer to bts1 address requires key_transfer "
+                "operation (op 81), which is not yet wired in this SDK. "
+                "Use build_key_transfer_memo from bitshares.transactionbuilder "
+                "and add the operation manually when the serializer is regenerated."
+            )
+        except ValueError:
+            # Not a bts1 address; proceed as classical account name.
+            pass
+
         account = Account(account, blockchain_instance=self)
         amount = Amount(amount, asset, blockchain_instance=self)
         to = Account(to, blockchain_instance=self)
