@@ -77,6 +77,52 @@ class ReceiveCodeVectorsTest(unittest.TestCase):
                     "binding message must match spec §8.2",
                 )
 
+    def test_memo_dk_seed_sizes(self):
+        data = load_vectors()
+        for entry in data["valid"]:
+            with self.subTest(entry=entry.get("case_id")):
+                self.assertEqual(
+                    len(bytes.fromhex(entry["memo_dk_seed"])), 64,
+                    "seed-form ML-KEM-1024 dk must be 64 bytes",
+                )
+
+    def test_memo_kat_structure(self):
+        """Each memo KAT is a canonical BSIP-139 envelope over the code's ek."""
+        data = load_vectors()
+        self.assertIn("memo_kat", data)
+        self.assertGreaterEqual(len(data["memo_kat"]), 2)
+        valid_eks = {e["memo_ek"] for e in data["valid"]}
+        for kat in data["memo_kat"]:
+            with self.subTest(entry=kat.get("case_id")):
+                self.assertIn(kat["memo_ek"], valid_eks)
+                self.assertEqual(len(bytes.fromhex(kat["sender_ek"])), 1568)
+                self.assertEqual(len(bytes.fromhex(kat["kem_ct"])), 1568)
+                self.assertEqual(len(bytes.fromhex(kat["nonce"])), 12)
+                self.assertEqual(len(bytes.fromhex(kat["memo_dk_seed"])), 64)
+                envelope = bytes.fromhex(kat["envelope_hex"])
+                self.assertEqual(envelope[0], 1, "memo version must be 0x01")
+                pt = bytes.fromhex(kat["plaintext_hex"])
+                # version(1) + sender_ek + kem_ct + nonce + ct + tag(16)
+                self.assertEqual(
+                    len(envelope),
+                    1 + 1568 + 1568 + 12 + len(pt) + 16,
+                )
+                # Recorded components must appear verbatim in the envelope.
+                self.assertEqual(
+                    envelope[1:1569], bytes.fromhex(kat["sender_ek"])
+                )
+                self.assertEqual(
+                    envelope[1569:3137], bytes.fromhex(kat["kem_ct"])
+                )
+                self.assertEqual(envelope[3137:3149], bytes.fromhex(kat["nonce"]))
+                # Plaintext carries the 4-byte SHA-256 checksum prefix.
+                message = kat["message"].encode("utf8")
+                import hashlib
+                self.assertEqual(
+                    pt,
+                    hashlib.sha256(message).digest()[:4] + message,
+                )
+
     def test_negative_entries_have_reason(self):
         data = load_vectors()
         kinds = {e["kind"] for e in data["negative"]}
