@@ -103,6 +103,7 @@ from .canary import (
     is_secp256k1_compromised,
     verify_canary,
 )
+from .address import derive_pq_address, parse_pq_address
 
 __all__ = [
     "AbstractPQBackend",
@@ -177,4 +178,6 @@ __all__ = [
     "check_fee_quote",
     "classify_account_authority",
     "check_governance_floors",
+    "derive_pq_address",
+    "parse_pq_address",
 ]
