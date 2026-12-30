@@ -137,6 +137,16 @@ class CryptographyBackend(AbstractPQBackend):
             return False
         return True
 
+    def mldsa_get_public_key(self, sk: bytes) -> bytes:
+        """Derive the ML-DSA-87 public key from a seed-form secret key."""
+        if _mldsa is None:
+            raise BackendUnavailable(
+                "cryptography backend missing ML-DSA support "
+                "(cryptography >=52 required)"
+            )
+        private_key = _mldsa.MLDSA87PrivateKey.from_seed_bytes(sk)
+        return private_key.public_key().public_bytes_raw()
+
     # ---- Classical secp256k1 ECDH -----------------------------------------
 
     def ecdh_shared_secret(self, sk: bytes, pk: bytes) -> bytes:

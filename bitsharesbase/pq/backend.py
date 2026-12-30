@@ -78,6 +78,19 @@ class AbstractPQBackend(ABC):
     ) -> bool:
         """Verify an ML-DSA-87 signature. Returns ``True`` on success."""
 
+    def mldsa_get_public_key(self, sk: bytes) -> bytes:
+        """Derive the ML-DSA-87 public key from a secret key.
+
+        Optional capability. Backends whose secret key format cannot be
+        expanded to a public key (liboqs-python has no pk-from-sk API) keep
+        this default, which raises ``NotImplementedError``. Signature
+        verification never needs it; receive-code export does.
+        """
+        raise NotImplementedError(
+            "%s does not support deriving an ML-DSA-87 public key from a "
+            "secret key" % self.name
+        )
+
     # ---- Classical secp256k1 ECDH (hybrid memo support) -------------------
 
     @abstractmethod

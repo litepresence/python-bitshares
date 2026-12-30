@@ -104,6 +104,15 @@ from .canary import (
     verify_canary,
 )
 from .address import derive_pq_address, parse_pq_address
+from .receive_code import (
+    RECEIVE_CODE_SIZE,
+    ReceiveCodeError,
+    export_receive_code,
+    export_receive_code_text,
+    import_receive_code_text,
+    parse_receive_code,
+    verify_receive_code,
+)
 
 __all__ = [
     "AbstractPQBackend",
@@ -180,4 +189,11 @@ __all__ = [
     "check_governance_floors",
     "derive_pq_address",
     "parse_pq_address",
+    "RECEIVE_CODE_SIZE",
+    "ReceiveCodeError",
+    "export_receive_code",
+    "export_receive_code_text",
+    "import_receive_code_text",
+    "parse_receive_code",
+    "verify_receive_code",
 ]
