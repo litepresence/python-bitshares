@@ -86,6 +86,15 @@ jobs:
             --lms-pub "${{ vars.BTS_LMS_KEY_PATH }}.pub" \
             --mldsa-pub "${{ vars.BTS_MLDSA_KEY_PATH }}.pub"
 
+      - name: Create and push git tag
+        if: success()
+        run: |
+          set -euo pipefail
+          git config user.name "opencode-agent[bot]"
+          git config user.email "opencode-agent[bot]@users.noreply.github.com"
+          git tag -a "${{ inputs.version }}" -m "Release ${{ inputs.version }}" ${{ inputs.ref }}
+          git push origin "${{ inputs.version }}"
+
       - name: Publish signed SHA256SUMS
         run: |
           set -euo pipefail
