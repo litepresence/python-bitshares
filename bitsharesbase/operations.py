@@ -28,6 +28,10 @@ from graphenebase.types import (
 )
 from graphenebase.types import Hash as GrapheneHash
 
+# Register key_balance object type (space 1, type 23) for ObjectId verification
+from graphenebase.types import ObjectId
+ObjectId.object_types["key_balance"] = 23
+
 from .account import PublicKey
 from .objects import (
     AccountCreateExtensions,
@@ -1734,6 +1738,136 @@ class Recovery_commitment_operation(GrapheneObject):
                             ),
                             ("guardian_approvals", Array([ObjectId(x, "account") for x in kwargs.get("guardian_approvals", [])])),
                             ("expiration", PointInTime(kwargs["expiration"])),
+                            ("extensions", Set([])),
+                        ]
+                    )
+                )
+
+
+class Key_transfer_operation(GrapheneObject):
+    """key_transfer_operation (BTS-KA-1 / Fork 3).
+
+    Sender pays an amount of an asset to a 20-byte PQ key hash. No account is
+    created; the chain lazily creates or credits exactly one key_balance_object
+    per (key hash, asset) pair. The raw PQ public key is not published — only
+    its hash rides the wire. An optional memo is ML-KEM-1024-encapsulated to the
+    recipient key (BSIP-139 pq_ciphertext slot); classical from/to fields stay
+    null on this op.
+    """
+
+    def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+
+            with pq_format(PQ_FORMAT_CURRENT):
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("fee", Asset(kwargs["fee"])),
+                            ("from", ObjectId(kwargs["from"], "account")),
+                            ("to_key_hash", Bytes(kwargs["to_key_hash"])),
+                            ("amount", Asset(kwargs["amount"])),
+                            (
+                                "memo",
+                                Optional(Memo(kwargs["memo"]))
+                                if kwargs.get("memo")
+                                else Optional(None)
+                            ),
+                            ("extensions", Set([])),
+                        ]
+                    )
+                )
+
+
+class Key_claim_operation(GrapheneObject):
+    """key_claim_operation (BTS-KA-1 / Fork 3).
+
+    The holder of the PQ private key sweeps one or more key balances into an
+    existing account of their choice. Authorization is the PQ signature itself
+    — the balance_claim_operation pattern. Fee: zero.
+    """
+
+    def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+        from .pq.variants import PublicKeyVariant
+
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+
+            with pq_format(PQ_FORMAT_CURRENT):
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("fee", Asset(kwargs["fee"])),
+                            (
+                                "deposit_to_account",
+                                ObjectId(kwargs["deposit_to_account"], "account"),
+                            ),
+                            (
+                                "balance_owner_key",
+                                Optional(
+                                    PublicKeyVariant(kwargs["balance_owner_key"])
+                                )
+                                if kwargs.get("balance_owner_key")
+                                else Optional(None)
+                            ),
+                            (
+                                "balances_to_claim",
+                                Array([ObjectId(x, "key_balance") for x in kwargs["balances_to_claim"]]),
+                            ),
+                            ("extensions", Set([])),
+                        ]
+                    )
+                )
+
+
+class Key_account_create_operation(GrapheneObject):
+    """key_account_create_operation (BTS-KA-1 / Fork 3).
+
+    The holder atomically purchases the name attribute: registers a chosen name
+    under the existing name rules, materializes a new account (the chain-assigned
+    account_id is created here — both account_name and account_id are attributes
+    purchased at this moment), binds owner/active authority to the PQ key, sweeps
+    all key balances of that key into the new account, and pays the name fee
+    either from the swept core balance or from an optional fee_paying_account.
+    """
+
+    def __init__(self, *args, **kwargs):
+        from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+        from .pq.variants import PublicKeyVariant
+
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+
+            with pq_format(PQ_FORMAT_CURRENT):
+                super().__init__(
+                    OrderedDict(
+                        [
+                            ("fee", Asset(kwargs["fee"])),
+                            ("name", String(kwargs["name"])),
+                            (
+                                "key",
+                                PublicKeyVariant(kwargs["key"]),
+                            ),
+                            (
+                                "fee_paying_account",
+                                (
+                                    Optional(ObjectId(kwargs["fee_paying_account"], "account"))
+                                    if kwargs.get("fee_paying_account")
+                                    else Optional(None)
+                                ),
+                            ),
                             ("extensions", Set([])),
                         ]
                     )
