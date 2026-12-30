@@ -113,6 +113,10 @@ ops = [
     "account_migrate_pq_operation",
     # 80: Recovery commitment
     "recovery_commitment_operation",
+    # 81-83: Key-addressed transfers (BTS-KA-1 / Fork 3)
+    "key_transfer_operation",
+    "key_claim_operation",
+    "key_account_create_operation",
 ]
 operations = {o: ops.index(o) for o in ops}
 
