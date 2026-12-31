@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-#: Object types for object ids
+#: Object types for object ids (merged S1 + PQB + KA-1)
 object_type = {}
 object_type["null"] = 0
 object_type["base"] = 1
@@ -23,4 +23,30 @@ object_type["ticket"] = 18
 object_type["liquidity_pool"] = 19
 object_type["state_anchor"] = 20
 object_type["key_balance"] = 23
-object_type["OBJECT_TYPE_COUNT"] = 20
+# Track-B object types (space 1, shifted by KA-1's key_balance at 1.23)
+object_type["oracle"] = 24
+object_type["reference_asset"] = 25
+object_type["vault"] = 26
+object_type["vault_bond"] = 27
+object_type["producer_bond"] = 28
+object_type["vault_challenge"] = 29
+object_type["oracle_dispute"] = 30
+object_type["winddown_vault"] = 31
+object_type["winddown_claim"] = 32
+object_type["reward_pool"] = 33
+object_type["guard_state"] = 34
+object_type["tripwire_state"] = 35
+object_type["recovery_state"] = 36
+object_type["seasoning"] = 37
+object_type["reserve"] = 38
+object_type["offset_pool"] = 39
+object_type["accs_gateway"] = 40
+object_type["accs_orderbook"] = 41
+object_type["accs_offer"] = 42
+object_type["accs_consumed_tx"] = 43
+# Space 2 implementation objects
+object_type["registry"] = 19  # 2.19
+object_type["anchor"] = 20    # 2.20
+object_type["stealth_nullifier"] = 21  # 2.21
+object_type["stealth_status"] = 22     # 2.22
+object_type["OBJECT_TYPE_COUNT"] = 43
