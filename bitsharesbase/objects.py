@@ -8,7 +8,7 @@ from graphenebase.objects import GrapheneObject
 from graphenebase.objects import Operation as GrapheneOperation
 from graphenebase.objects import isArgsThisClass, Asset
 from graphenebase.types import Array, Bool, Bytes, Fixed_array, Id, Int16, Int64, Map
-from graphenebase.types import ObjectId as GPHObjectId
+from graphenebase.types import ObjectId as GPHObjectId, varint
 from graphenebase.types import (
     Optional,
     PointInTime,
@@ -67,9 +67,24 @@ class Operation(GrapheneOperation):
 
 
 class ObjectId(GPHObjectId):
-    """Need to overwrite a few attributes to load proper object_types from bitshares."""
+    """Need to overwrite a few attributes to load proper object_types from bitshares.
 
+    Serializes object_id as varint instance only, matching C++ core and JS serializer.
+    C++ object_id<SpaceID,TypeID> is reflected with (instance) as unsigned_int (varint).
+    JS protocol_id_type uses readVarint32/writeVarint32.
+    """
     object_types = object_type
+
+    def __bytes__(self):
+        # Serialize only the instance as varint, matching C++ and JS wire format
+        # C++ object_id<SpaceID,TypeID> is reflected with (instance) as unsigned_int (varint).
+        # JS protocol_id_type uses readVarint32/writeVarint32.
+        # Works with both installed graphenebase.ObjectId (has self.instance)
+        # and the shim ObjectId (has self.value as "space.type.instance").
+        if hasattr(self, 'instance'):
+            return bytes(self.instance)
+        instance = int(str(self.value).split('.')[-1]) if isinstance(self.value, str) else int(self.value)
+        return varint(instance)
 
 
 def AssetId(asset):
@@ -222,7 +237,7 @@ class PQGatedMap(GrapheneObject):
 class PQGatedVector(GrapheneObject):
     """Wrapper that mirrors fc::raw::pq_gated<Vector>:
     - In legacy format: emits zero bytes
-    - In current format: emits the wrapped vector normally
+    - In current format: emits the wrapped vector normally (varint32 count + elements)
     """
 
     def __init__(self, inner_vector):
@@ -230,9 +245,13 @@ class PQGatedVector(GrapheneObject):
 
     def __bytes__(self):
         from .pq.pq_format import get_pq_format, PQ_FORMAT_LEGACY
+        from graphenebase.types import Varint32
         if get_pq_format() == PQ_FORMAT_LEGACY:
             return b""
-        return b"".join(bytes(item) for item in self._inner_vector)
+        # Write varint32 count + elements (matching C++/JS array wire format)
+        count = len(self._inner_vector)
+        varint = Varint32(count)
+        return bytes(varint) + b"".join(bytes(item) for item in self._inner_vector)
 
     def __json__(self):
         if hasattr(self._inner_vector, "__json__"):
@@ -441,8 +460,8 @@ class AccountOptions(GrapheneObject):
                 kwargs["votes"], key=lambda x: float(x.split(":")[1])
             )
             # BTS-PQ-1: PQ-gated fields
-            pq_memo_key = None
-            pq_protected_profile = None
+            pq_memo_key = PQGatedValue(None)
+            pq_protected_profile = PQGatedValue(None)
             if "pq_memo_key" in kwargs and kwargs["pq_memo_key"]:
                 from bitsharesbase.pq.variants import PublicKeyVariant
                 pq_memo_key = PQGatedValue(PublicKeyVariant(kwargs["pq_memo_key"]))
