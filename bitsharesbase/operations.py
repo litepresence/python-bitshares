@@ -2701,4 +2701,47 @@ class Accs_claim_griefing_operation(GrapheneObject):
             )
 
 
+# Backward-compatibility aliases
+Stealth_transfer = Stealth_transfer_operation
+Freeze_blind = Freeze_blind_operation
+Turnstile_reproof = Turnstile_reproof_operation
+Parity_review = Parity_review_operation
+Stealth_explicit_spend = Stealth_explicit_spend_operation
+Stealth_pool_exchange = Stealth_pool_exchange_operation
+Oracle_create = Oracle_create_operation
+Oracle_update = Oracle_update_operation
+Oracle_delete = Oracle_delete_operation
+Oracle_publish = Oracle_publish_operation
+Reference_asset_create = Reference_asset_create_operation
+Vault_register = Vault_register_operation
+Vault_bond_lock = Vault_bond_lock_operation
+Oracle_bond_lock = Oracle_bond_lock_operation
+Oracle_bond_release = Oracle_bond_release_operation
+Vault_challenge = Vault_challenge_operation
+Oracle_dispute = Oracle_dispute_operation
+Oracle_dispute_escalate = Oracle_dispute_escalate_operation
+Challenge_vote = Challenge_vote_operation
+Vault_rotate = Vault_rotate_operation
+Vault_bond_release = Vault_bond_release_operation
+Vault_resolve = Vault_resolve_operation
+Pair_freeze = Pair_freeze_operation
+Winddown_claim = Winddown_claim_operation
+Oracle_fallback_set = Oracle_fallback_set_operation
+Oracle_unfreeze = Oracle_unfreeze_operation
+Seasoning_verify = Seasoning_verify_operation
+Hybrid_mint = Hybrid_mint_operation
+Hybrid_redeem = Hybrid_redeem_operation
+Offset_deposit = Offset_deposit_operation
+Offset_claim = Offset_claim_operation
+Issuance_exit_request = Issuance_exit_request_operation
+Oracle_foreign_publish = Oracle_foreign_publish_operation
+Accs_declare_gateway = Accs_declare_gateway_operation
+Accs_deactivate_gateway = Accs_deactivate_gateway_operation
+Accs_create_offer = Accs_create_offer_operation
+Accs_cancel_offer = Accs_cancel_offer_operation
+Accs_match_offer = Accs_match_offer_operation
+Accs_fulfill = Accs_fulfill_operation
+Accs_claim_griefing = Accs_claim_griefing_operation
+
+
 fill_classmaps()

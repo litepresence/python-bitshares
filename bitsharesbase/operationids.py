@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-#: Operation ids - MUST match core graphene::protocol::operation static_variant order exactly (tags 0-80)
+#: Operation ids - MUST match core graphene::protocol::operation static_variant order exactly (tags 0-125)
 #: Core uses _operation suffix for all operations; Python mirrors this for consistency.
 ops = [
     # 0-5: Basic transfers and orders

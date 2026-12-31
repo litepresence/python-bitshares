@@ -22,6 +22,8 @@ object_type["custom_authority"] = 17
 object_type["ticket"] = 18
 object_type["liquidity_pool"] = 19
 object_type["state_anchor"] = 20
+object_type["credit_offer"] = 21
+object_type["credit_deal"] = 22
 object_type["key_balance"] = 23
 # Track-B object types (space 1, shifted by KA-1's key_balance at 1.23)
 object_type["oracle"] = 24
