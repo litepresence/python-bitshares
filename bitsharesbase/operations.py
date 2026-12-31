@@ -38,6 +38,7 @@ from .objects import (
     Asset,
     AssetOptions,
     BitAssetOptions,
+    BlindFactor,
     Blind_input,
     CallOrderExtension,
     GrapheneObject,
@@ -1430,7 +1431,7 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                         ),
                         (
                             "blinding_factor",
-                            Sha256(kwargs["blinding_factor"]),
+                            BlindFactor(kwargs["blinding_factor"]),
                         ),
                     ]
                 )

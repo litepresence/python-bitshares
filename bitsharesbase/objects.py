@@ -34,6 +34,30 @@ class Sha384(Hash):
         super().__init__(a)
 
 
+# BlindFactor (fc::sha256 aka blind_factor_type) serializes as raw 32 bytes
+# without a varint length prefix, matching core C++ fc::sha256 serialization.
+class BlindFactor:
+    """Fixed 32-byte blind factor (SHA-256), serializes as raw bytes.
+
+    Unlike Bytes/Hash types, this does NOT prepend a varint length prefix.
+    Matches core: fc::sha256 (blind_factor_type) is packed as 32 raw bytes.
+    """
+
+    def __init__(self, a):
+        assert len(a) == 64, "Require 64 char long hex (32 bytes)"
+        self.data = a
+
+    def __bytes__(self):
+        from binascii import unhexlify
+        return unhexlify(bytes(self.data, "utf-8"))
+
+    def __json__(self):
+        return str(self.data)
+
+    def __str__(self):
+        return str(self.data)
+
+
 from .account import Address, PublicKey
 from .objecttypes import object_type
 from .operationids import operations

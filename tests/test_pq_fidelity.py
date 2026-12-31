@@ -252,13 +252,15 @@ class TestPQFidelity(unittest.TestCase):
         # No pq_format context: op 78 must force current format itself.
         wire = bytes(Unblind_to_pq_account_operation(raw))
 
+        # blind_factor_type (fc::sha256) serializes as raw 32 bytes, no length prefix
+        blinding_bytes = bytes.fromhex(raw["blinding_factor"])
         expected = (
             bytes(Asset(raw["fee"]))
             + bytes(Asset(raw["amount"]))
             + bytes(Array([]))
             + bytes(ObjectId(raw["to"], "account"))
             + bytes(Optional(kem))
-            + bytes(Bytes(raw["blinding_factor"]))
+            + blinding_bytes
         )
         self.assertEqual(wire, expected)
 
@@ -272,7 +274,7 @@ class TestPQFidelity(unittest.TestCase):
             + bytes(Array([]))
             + bytes(ObjectId(raw["to"], "account"))
             + bytes(Optional(None))
-            + bytes(Bytes(raw["blinding_factor"]))
+            + blinding_bytes
         )
         self.assertEqual(wire_no_memo, expected_no_memo)
 
@@ -362,13 +364,13 @@ class TestWireCorpusFidelity(unittest.TestCase):
         name = case["name"]
         fmt = case["format"]
         if name == "authority_with_pq_key_auths":
-            # This case has both classical and PQ keys
-            pk = PublicKeyVariant(
-                (KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592)
-            )
+            # This case has only PQ keys (no classical keys)
+            # Use the base58 key from the fixture
+            key_b58 = case["fields"]["pq_key_auths"][0][0]
+            pk = PublicKeyVariant.from_object(key_b58)
             return Permission(
-                weight_threshold=1,
-                key_auths=[("42" * 33, 1), (pk, 1)],
+                weight_threshold=case["fields"]["weight_threshold"],
+                pq_key_auths=[(pk, 1)],
             )
         raise ValueError("unknown corpus case: %s" % name)
 
