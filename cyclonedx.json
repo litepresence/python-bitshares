@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-25T00:00:00Z",
+    "timestamp": "2026-12-31T00:00:00Z",
     "tools": [
       {
         "name": "generate_cbom.py",
@@ -26,7 +26,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -101,7 +101,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -176,7 +176,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -247,7 +247,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -318,7 +318,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -397,7 +397,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -468,7 +468,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -531,7 +531,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -594,7 +594,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -661,7 +661,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -720,7 +720,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -779,7 +779,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -838,7 +838,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -897,7 +897,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -956,7 +956,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -1015,7 +1015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -1074,7 +1074,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
@@ -1133,7 +1133,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e57ffcb10644e27d5c4a6e4b63da20762a420c190a152f2d8cb968c4fc9746ad"
+          "content": "9d5c61b4e3e6d733b3e4d9ce3f9aa305a9c9a113f871a5cb4560f43c1662c9bd"
         }
       ],
       "licenses": [
