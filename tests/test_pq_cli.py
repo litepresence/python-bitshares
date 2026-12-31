@@ -80,6 +80,7 @@ class TestCLIMigrate(unittest.TestCase):
             active_threshold=1,
             fee_amount=0,
             fee_asset="1.3.0",
+            new_memo_key=None,
         )
         from io import StringIO
         import contextlib
@@ -110,7 +111,10 @@ class TestCLIPQMemo(unittest.TestCase):
         self.assertEqual(rc, 0)
         memo = json.loads(buf.getvalue())
         self.assertEqual(memo["version"], 1)
-        self.assertEqual(memo["to_ek"], ek.hex())
+        # encode_memo_dict returns sender_ek (newly generated ephemeral key),
+        # not the recipient's to_ek
+        self.assertIn("sender_ek", memo)
+        self.assertEqual(len(memo["sender_ek"]), 2 * MLKEM_1024_EK_LEN)
 
         # build full payload and decode
         payload = _full_payload(ek)
@@ -163,6 +167,7 @@ class TestCLIMigrateAuthorityRoundTrip(unittest.TestCase):
             active_threshold=1,
             fee_amount=0,
             fee_asset="1.3.0",
+            new_memo_key=None,
         )
         from io import StringIO
         import contextlib
