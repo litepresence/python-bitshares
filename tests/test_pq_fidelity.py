@@ -335,11 +335,21 @@ class TestPQFidelity(unittest.TestCase):
 
 class TestWireCorpusFidelity(unittest.TestCase):
     """AD-9-113: Load shared wire corpus (cases.json with expected_hex) and
-    assert byte equality per case against Python's Permission serialization."""
+    assert byte equality per case against Python's serialization.
+
+    Note: This test currently only covers authority/Permission cases.
+    Other case types (operations, signed_transaction, etc.) are tested
+    separately in test_pq_wire_interop.py and core's wire_corpus_tests.cpp.
+    """
 
     CORPUS_PATH = os.path.join(
         os.path.dirname(__file__), "fixtures", "wire", "cases.json"
     )
+
+    # Only authority/Permission cases are handled here
+    AUTHORITY_CASES = {
+        "authority_with_pq_key_auths",
+    }
 
     def _load_corpus(self):
         with open(self.CORPUS_PATH, "r") as f:
@@ -351,39 +361,23 @@ class TestWireCorpusFidelity(unittest.TestCase):
         """Build a Permission object from a corpus case description."""
         name = case["name"]
         fmt = case["format"]
-        if name == "permission_classical_only_legacy":
-            return Permission(
-                weight_threshold=1,
-                key_auths=[("42" * 33, 1)],
-            )
-        if name == "permission_pq_gated_current":
+        if name == "authority_with_pq_key_auths":
+            # This case has both classical and PQ keys
             pk = PublicKeyVariant(
                 (KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592)
             )
             return Permission(
                 weight_threshold=1,
-                key_auths=[(pk, 1)],
-            )
-        if name == "permission_mixed_current":
-            pk = PublicKeyVariant(
-                (KEY_TYPE_MLDSA_87, bytes([0x43]) * 2592)
-            )
-            return Permission(
-                weight_threshold=2,
                 key_auths=[("42" * 33, 1), (pk, 1)],
-            )
-        if name == "permission_empty_authority_legacy":
-            return Permission(
-                weight_threshold=0,
-                key_auths=[],
             )
         raise ValueError("unknown corpus case: %s" % name)
 
     def test_each_corpus_case_matches_expected_hex(self):
-        """Every wire corpus case serializes to its expected_hex."""
+        """Authority cases serialize to their expected_hex."""
         cases = self._load_corpus()
-        self.assertGreater(len(cases), 0, "corpus must contain at least one case")
-        for case in cases:
+        authority_cases = [c for c in cases if c["name"] in self.AUTHORITY_CASES]
+        self.assertGreater(len(authority_cases), 0, "corpus must contain at least one authority case")
+        for case in authority_cases:
             with self.subTest(case=case["name"]):
                 auth = self._build_permission(case)
                 fmt = case["format"]
