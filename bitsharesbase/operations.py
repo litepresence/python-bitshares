@@ -56,6 +56,20 @@ from .objects import (
 )
 from .operationids import operations
 
+
+def _sig_bytes(sig):
+    """Serialize a 65-byte compact signature with no length prefix.
+
+    Core C++ signature_type (compact_signature) serializes exactly 65 bytes.
+    JS serializer uses bytes(65) which also produces exactly 65 bytes.
+    Python's Bytes type prepends a varint length prefix, so we avoid it here
+    and return raw bytes instead.
+    """
+    if isinstance(sig, str):
+        sig = bytes.fromhex(sig)
+    return sig
+
+
 default_prefix = "BTS"
 class_idmap = {}
 class_namemap = {}
@@ -704,7 +718,7 @@ class Witness_update(GrapheneObject):
 
             # BTS-PQ-1: PQ-gated witness signing key. In legacy format this
             # emits zero bytes; in current format it carries the PQ key.
-            new_pq_signing_key = None
+            new_pq_signing_key = Optional(None)
             if "new_pq_signing_key" in kwargs and kwargs["new_pq_signing_key"]:
                 from bitsharesbase.pq.variants import PublicKeyVariant
                 from bitsharesbase.pq.pq_format import pq_format, PQ_FORMAT_CURRENT
@@ -1877,7 +1891,8 @@ class Attest_anchor_operation(GrapheneObject):
 
     A witness attests to a state anchor record. The witness is the fee payer
     and is listed in both required authority sets, so authorization goes
-    through PQB's PQ-aware verify_authority path. No embedded signature.
+    through PQB's PQ-aware verify_authority path. Carries a 65-byte compact
+    signature over H(anchor_record_v1), matching core C++ and JS serializers.
     """
 
     def __init__(self, *args, **kwargs):
@@ -1897,6 +1912,7 @@ class Attest_anchor_operation(GrapheneObject):
                             ("extensions", Set([])),
                             ("anchor_id", ObjectId(kwargs["anchor_id"], "state_anchor")),
                             ("witness", ObjectId(kwargs["witness"], "account")),
+                            ("signature", _sig_bytes(kwargs.get("signature", b"\x00" * 65))),
                         ]
                     )
                 )
@@ -2330,6 +2346,10 @@ class Oracle_unfreeze_operation(GrapheneObject):
 
 
 class Seasoning_verify_operation(GrapheneObject):
+    """seasoning_verify_operation (tag 114) - Track-B, fail-closed.
+    
+    Requires verifier (account_id_type), pair (asset_id_type), and extensions.
+    """
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2340,7 +2360,8 @@ class Seasoning_verify_operation(GrapheneObject):
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
+                        ("verifier", ObjectId(kwargs["verifier"], "account")),
+                        ("pair", ObjectId(kwargs["pair"], "asset")),
                         ("extensions", Set([])),
                     ]
                 )
@@ -2545,6 +2566,13 @@ class Stealth_explicit_spend_operation(GrapheneObject):
 # =====================================================================
 
 class Stealth_pool_exchange_operation(GrapheneObject):
+    """stealth_pool_exchange_operation (tag 117) - RESERVED, fail-closed, no evaluator.
+    
+    Serializer retained for wire compatibility; no wallet builder method.
+    Fields match core C++: fee, pool, amount_to_sell, min_to_receive,
+    proof_version, excess, input, output, value_pin, extensions.
+    Minimal dummy values used for wire fixtures; evaluator always rejects.
+    """
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2555,6 +2583,14 @@ class Stealth_pool_exchange_operation(GrapheneObject):
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
+                        ("pool", ObjectId(kwargs.get("pool", "1.10.0"), "liquidity_pool")),
+                        ("amount_to_sell", Asset(kwargs.get("amount_to_sell", {"amount": 0, "asset_id": "1.3.0"}))),
+                        ("min_to_receive", Asset(kwargs.get("min_to_receive", {"amount": 0, "asset_id": "1.3.0"}))),
+                        ("proof_version", Uint8(kwargs.get("proof_version", 0))),
+                        ("excess", Bytes(kwargs.get("excess", "00" * 32))),
+                        ("input", Bytes(kwargs.get("input", "00" * 1))),
+                        ("output", Bytes(kwargs.get("output", "00" * 1))),
+                        ("value_pin", Bytes(kwargs.get("value_pin", ""))),
                         ("extensions", Set([])),
                     ]
                 )
