@@ -1416,7 +1416,7 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                         ),
                         (
                             "blinding_factor",
-                            Bytes(kwargs["blinding_factor"]),
+                            Sha256(kwargs["blinding_factor"]),
                         ),
                     ]
                 )

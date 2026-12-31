@@ -73,7 +73,7 @@ class WireCorpusInteropTest(unittest.TestCase):
                 address_auths=[],
                 pq_key_auths=[[pk, fields["pq_key_auths"][0][1]]],
             )
-        self.assertEqual(bytes(result).hex(), expected)
+            self.assertEqual(bytes(result).hex(), expected)
 
     def test_account_migrate_pq_operation(self):
         case = self.cases[8]  # account_migrate_pq_operation
@@ -95,15 +95,13 @@ class WireCorpusInteropTest(unittest.TestCase):
         self._assert_not_all_zero(case, expected)
 
         from bitsharesbase.operations import Unblind_to_pq_account_operation
+        fields = case["fields"].copy()
+        # Convert pq_memo_key from {"tag": 0, "data": "hex"} to [0, bytes]
+        pq_key = fields["pq_memo_key"]
+        fields["pq_memo_key"] = [pq_key["tag"], bytes.fromhex(pq_key["data"])]
+        # blinding_factor is already hex string in fixture
         with pq_format(PQ_FORMAT_CURRENT):
-            result = Unblind_to_pq_account_operation(
-                fee={"amount": 0, "asset_id": "1.3.0"},
-                amount={"amount": 1000000, "asset_id": "1.3.0"},
-                inputs=[],
-                to="1.2.3",
-                pq_memo_key=[0, b"\x42" * 1568],
-                blinding_factor=b"\x00" * 32,
-            )
+            result = Unblind_to_pq_account_operation(fields)
         self.assertEqual(bytes(result).hex(), expected)
 
     def test_transaction_with_pq_signatures(self):
@@ -136,7 +134,7 @@ class WireCorpusInteropTest(unittest.TestCase):
             result = SignatureVariant(
                 type_id=0,
                 key_ref=b"\x00" * 32,
-                sig=b"\x42" * 64,
+                sig=b"\x42" * 4627,
             )
         self.assertEqual(bytes(result).hex(), expected)
 

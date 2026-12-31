@@ -473,7 +473,13 @@ class KemKeyVariant:
     KEY_REF_SIZE = 32
     PREFIX_KEM = "BTSKEM"
 
-    def __init__(self, data: bytes):
+    def __init__(self, data):
+        # Accept either raw bytes (1568) or [tag, data] tuple/list where tag=0
+        if isinstance(data, (list, tuple)) and len(data) == 2:
+            tag, raw_data = data
+            if tag != 0:
+                raise ValueError("KEM key variant expects tag 0, got %d" % tag)
+            data = raw_data
         if not isinstance(data, (bytes, bytearray)):
             raise ValueError("KEM key data must be bytes")
         if len(data) != 1568:
