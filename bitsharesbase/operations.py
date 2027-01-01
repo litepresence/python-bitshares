@@ -2059,48 +2059,9 @@ class Stealth_explicit_spend_operation(GrapheneObject):
 
 
 # BSIP-158 PQ key sidepath classes (91-94)
-class Key_to_key_transfer_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("from", ObjectId(kwargs["from"], "account")),
-                        ("to", ObjectId(kwargs["to"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Key_to_blind_transfer_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("from", ObjectId(kwargs["from"], "account")),
-                        ("to", ObjectId(kwargs["to"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
 
 # ---------------------------------------------------------------------------
-# Fixed-size byte types for stealth spend inputs (blind_to_key_transfer)
+# Fixed-size byte types for stealth spend inputs
 # graphenebase has Sha256 (32B) and Ripemd160 (20B) but no fixed-size type
 # for 33-byte commitments or 163-byte recovery proofs. Bytes() adds a varint
 # length prefix which breaks wire compatibility, so we subclass Bytes and
@@ -2161,15 +2122,75 @@ class Stealth_spend_input(GrapheneObject):
             )
 
 
-class Blind_to_key_transfer_operation(GrapheneObject):
-    """blind_to_key_transfer_operation (BSIP-158 tag 93): stealth blind → PQ key.
+class Stealth_blind_output(GrapheneObject):
+    """One blinded output for key_to_blind_transfer.
 
-    Consumes blinded_balance_object commitments via ring spend inputs with
-    recovery proofs, credits a key_balance_object identified by a PQ key hash.
-    Conservation: sum(C_in) == blind(excess, amount + fee), verified via
-    fc::ecc::verify_sum in the evaluator.
+    C++: stealth_blind_output { commitment, range_proof, owner, recognition }
     """
 
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict([
+                    ("commitment", Commitment33(kwargs["commitment"])),
+                    ("range_proof", Bytes(kwargs["range_proof"])),
+                    ("owner", Permission(kwargs["owner"])),
+                ])
+            )
+
+
+class Key_to_key_transfer_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            from bitsharesbase.pq.variants import PublicKeyVariant
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("from", Commitment33(kwargs["from"])),
+                        ("from_key", PublicKeyVariant(kwargs["from_key"])),
+                        ("to", Commitment33(kwargs["to"])),
+                        ("amount", Int64(kwargs["amount"])),
+                        ("from_nonce", Uint64(kwargs["from_nonce"])),
+                        ("signature", Bytes(kwargs["signature"])),
+                    ]
+                )
+            )
+
+
+class Key_to_blind_transfer_operation(GrapheneObject):
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            from bitsharesbase.pq.variants import PublicKeyVariant
+            super().__init__(
+                OrderedDict(
+                    [
+                        ("fee", Asset(kwargs["fee"])),
+                        ("from", Commitment33(kwargs["from"])),
+                        ("from_key", PublicKeyVariant(kwargs["from_key"])),
+                        ("amount", Int64(kwargs["amount"])),
+                        ("blinding_factor", Bytes(kwargs["blinding_factor"])),
+                        ("outputs", Array([Stealth_blind_output(i) for i in kwargs["outputs"]])),
+                        ("from_nonce", Uint64(kwargs["from_nonce"])),
+                        ("signature", Bytes(kwargs["signature"])),
+                    ]
+                )
+            )
+
+
+class Blind_to_key_transfer_operation(GrapheneObject):
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2187,7 +2208,6 @@ class Blind_to_key_transfer_operation(GrapheneObject):
                         ("amount", Int64(kwargs["amount"])),
                         ("excess", Sha256(kwargs["excess"])),
                         ("to_nonce", Uint64(kwargs["to_nonce"])),
-                        ("extensions", Set([])),
                     ]
                 )
             )
@@ -2200,14 +2220,17 @@ class Key_to_account_transfer_operation(GrapheneObject):
         else:
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
+            from bitsharesbase.pq.variants import PublicKeyVariant
             super().__init__(
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
-                        ("from", ObjectId(kwargs["from"], "account")),
+                        ("from", Commitment33(kwargs["from"])),
+                        ("from_key", PublicKeyVariant(kwargs["from_key"])),
                         ("to", ObjectId(kwargs["to"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
+                        ("amount", Int64(kwargs["amount"])),
+                        ("from_nonce", Uint64(kwargs["from_nonce"])),
+                        ("signature", Bytes(kwargs["signature"])),
                     ]
                 )
             )
