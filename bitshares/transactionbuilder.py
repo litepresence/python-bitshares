@@ -153,8 +153,9 @@ def _pack_sidechain_message(op_id: int, op) -> bytes:
     elif op_id == 92:  # key_to_blind_transfer
         parts.append(b"BTS-PQ-K2B/v1")
         parts.append(bytes(op["from"].data))
-        # op.amount is Int64 in Python (asset in C++); pack the int64 value
-        parts.append(struct.pack("<q", op["amount"].data))
+        # op.amount is Asset {amount, asset_id} in Python now, matching C++ asset
+        parts.append(struct.pack("<q", op["amount"].amount.data))
+        parts.append(varint(op["amount"].asset_id.instance))
         parts.append(bytes(op["blinding_factor"].data))
         parts.append(varint(op["fee"].asset_id.instance))
         parts.append(struct.pack("<q", op["fee"].amount.data))

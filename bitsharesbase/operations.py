@@ -2180,7 +2180,7 @@ class Key_to_blind_transfer_operation(GrapheneObject):
                         ("fee", Asset(kwargs["fee"])),
                         ("from", Commitment33(kwargs["from"])),
                         ("from_key", PublicKeyVariant(kwargs["from_key"])),
-                        ("amount", Int64(kwargs["amount"])),
+                        ("amount", Asset(kwargs["amount"])),
                         ("blinding_factor", Bytes(kwargs["blinding_factor"])),
                         ("outputs", Array([Stealth_blind_output(i) for i in kwargs["outputs"]])),
                         ("from_nonce", Uint64(kwargs["from_nonce"])),
