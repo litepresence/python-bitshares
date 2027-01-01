@@ -1962,511 +1962,7 @@ Custom_operation = Custom
 Attest_anchor = Attest_anchor_operation
 Dispute_anchor = Dispute_anchor_operation
 
-
-# =====================================================================
-# Track-B operations (86-111): fail-closed, no evaluator registered.
-# Carried as full code but rejected at push_transaction/proposal_create.
-# Minimal serializers matching core C++ field order for wire compatibility.
-# =====================================================================
-
-class Oracle_create_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("owner", ObjectId(kwargs["owner"], "account")),
-                        ("payload", Bytes(kwargs["payload"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_update_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("owner", ObjectId(kwargs["owner"], "account")),
-                        ("payload", Bytes(kwargs["payload"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_delete_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("owner", ObjectId(kwargs["owner"], "account")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_publish_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("payload", Bytes(kwargs["payload"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Reference_asset_create_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("issuer", ObjectId(kwargs["issuer"], "account")),
-                        ("symbol", String(kwargs["symbol"])),
-                        ("precision", UInt8(kwargs["precision"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Vault_register_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Vault_bond_lock_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("vault_id", ObjectId(kwargs["vault_id"], "vault")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_bond_lock_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_bond_release_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Vault_challenge_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("challenger", ObjectId(kwargs["challenger"], "account")),
-                        ("vault_id", ObjectId(kwargs["vault_id"], "vault")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_dispute_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("disputing_account", ObjectId(kwargs["disputing_account"], "account")),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_dispute_escalate_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("disputing_account", ObjectId(kwargs["disputing_account"], "account")),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Challenge_vote_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("voter", ObjectId(kwargs["voter"], "account")),
-                        ("challenge_id", ObjectId(kwargs["challenge_id"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Vault_rotate_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("vault_id", ObjectId(kwargs["vault_id"], "vault")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Vault_bond_release_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("vault_id", ObjectId(kwargs["vault_id"], "vault")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Vault_resolve_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("vault_id", ObjectId(kwargs["vault_id"], "vault")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Pair_freeze_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Winddown_claim_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("claimant", ObjectId(kwargs["claimant"], "account")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_fallback_set_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("owner", ObjectId(kwargs["owner"], "account")),
-                        ("payload", Bytes(kwargs["payload"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Oracle_unfreeze_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("oracle_id", ObjectId(kwargs["oracle_id"], "oracle")),
-                        ("owner", ObjectId(kwargs["owner"], "account")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Seasoning_verify_operation(GrapheneObject):
-    """seasoning_verify_operation (tag 114) - Track-B, fail-closed.
-    
-    Requires verifier (account_id_type), pair (asset_id_type), and extensions.
-    """
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("verifier", ObjectId(kwargs["verifier"], "account")),
-                        ("pair", ObjectId(kwargs["pair"], "asset")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Hybrid_mint_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Hybrid_redeem_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Offset_deposit_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Offset_claim_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Issuance_exit_request_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("account", ObjectId(kwargs["account"], "account")),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-# =====================================================================
-# Stealth operations (112-116): active after committee activation.
-# =====================================================================
-
+# Stealth operation classes (86-90)
 class Stealth_transfer_operation(GrapheneObject):
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
@@ -2561,19 +2057,8 @@ class Stealth_explicit_spend_operation(GrapheneObject):
             )
 
 
-# =====================================================================
-# Stealth swap (117): RESERVED, fail-closed, no evaluator.
-# Serializer retained for wire compatibility; no wallet builder method.
-# =====================================================================
-
-class Stealth_pool_exchange_operation(GrapheneObject):
-    """stealth_pool_exchange_operation (tag 117) - RESERVED, fail-closed, no evaluator.
-    
-    Serializer retained for wire compatibility; no wallet builder method.
-    Fields match core C++: fee, pool, amount_to_sell, min_to_receive,
-    proof_version, excess, input, output, value_pin, extensions.
-    Minimal dummy values used for wire fixtures; evaluator always rejects.
-    """
+# BSIP-158 PQ key sidepath classes (91-94)
+class Key_to_key_transfer_operation(GrapheneObject):
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2584,25 +2069,16 @@ class Stealth_pool_exchange_operation(GrapheneObject):
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
-                        ("pool", ObjectId(kwargs.get("pool", "1.10.0"), "liquidity_pool")),
-                        ("amount_to_sell", Asset(kwargs.get("amount_to_sell", {"amount": 0, "asset_id": "1.3.0"}))),
-                        ("min_to_receive", Asset(kwargs.get("min_to_receive", {"amount": 0, "asset_id": "1.3.0"}))),
-                        ("proof_version", Uint8(kwargs.get("proof_version", 0))),
-                        ("excess", Bytes(kwargs.get("excess", "00" * 32))),
-                        ("input", Bytes(kwargs.get("input", "00" * 1))),
-                        ("output", Bytes(kwargs.get("output", "00" * 1))),
-                        ("value_pin", Bytes(kwargs.get("value_pin", ""))),
+                        ("from", ObjectId(kwargs["from"], "account")),
+                        ("to", ObjectId(kwargs["to"], "account")),
+                        ("amount", Asset(kwargs["amount"])),
                         ("extensions", Set([])),
                     ]
                 )
             )
 
 
-# =====================================================================
-# Track-B operations continued (118-125): fail-closed.
-# =====================================================================
-
-class Oracle_foreign_publish_operation(GrapheneObject):
+class Key_to_blind_transfer_operation(GrapheneObject):
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2613,13 +2089,16 @@ class Oracle_foreign_publish_operation(GrapheneObject):
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
+                        ("from", ObjectId(kwargs["from"], "account")),
+                        ("to", ObjectId(kwargs["to"], "account")),
+                        ("amount", Asset(kwargs["amount"])),
                         ("extensions", Set([])),
                     ]
                 )
             )
 
 
-class Accs_declare_gateway_operation(GrapheneObject):
+class Blind_to_key_transfer_operation(GrapheneObject):
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2630,13 +2109,16 @@ class Accs_declare_gateway_operation(GrapheneObject):
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
+                        ("from", ObjectId(kwargs["from"], "account")),
+                        ("to", ObjectId(kwargs["to"], "account")),
+                        ("amount", Asset(kwargs["amount"])),
                         ("extensions", Set([])),
                     ]
                 )
             )
 
 
-class Accs_deactivate_gateway_operation(GrapheneObject):
+class Key_to_account_transfer_operation(GrapheneObject):
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2647,138 +2129,12 @@ class Accs_deactivate_gateway_operation(GrapheneObject):
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
+                        ("from", ObjectId(kwargs["from"], "account")),
+                        ("to", ObjectId(kwargs["to"], "account")),
+                        ("amount", Asset(kwargs["amount"])),
                         ("extensions", Set([])),
                     ]
                 )
             )
-
-
-class Accs_create_offer_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Accs_cancel_offer_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Accs_match_offer_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Accs_fulfill_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-class Accs_claim_griefing_operation(GrapheneObject):
-    def __init__(self, *args, **kwargs):
-        if isArgsThisClass(self, args):
-            self.data = args[0].data
-        else:
-            if len(args) == 1 and len(kwargs) == 0:
-                kwargs = args[0]
-            super().__init__(
-                OrderedDict(
-                    [
-                        ("fee", Asset(kwargs["fee"])),
-                        ("extensions", Set([])),
-                    ]
-                )
-            )
-
-
-# Backward-compatibility aliases
-Stealth_transfer = Stealth_transfer_operation
-Freeze_blind = Freeze_blind_operation
-Turnstile_reproof = Turnstile_reproof_operation
-Parity_review = Parity_review_operation
-Stealth_explicit_spend = Stealth_explicit_spend_operation
-Stealth_pool_exchange = Stealth_pool_exchange_operation
-Oracle_create = Oracle_create_operation
-Oracle_update = Oracle_update_operation
-Oracle_delete = Oracle_delete_operation
-Oracle_publish = Oracle_publish_operation
-Reference_asset_create = Reference_asset_create_operation
-Vault_register = Vault_register_operation
-Vault_bond_lock = Vault_bond_lock_operation
-Oracle_bond_lock = Oracle_bond_lock_operation
-Oracle_bond_release = Oracle_bond_release_operation
-Vault_challenge = Vault_challenge_operation
-Oracle_dispute = Oracle_dispute_operation
-Oracle_dispute_escalate = Oracle_dispute_escalate_operation
-Challenge_vote = Challenge_vote_operation
-Vault_rotate = Vault_rotate_operation
-Vault_bond_release = Vault_bond_release_operation
-Vault_resolve = Vault_resolve_operation
-Pair_freeze = Pair_freeze_operation
-Winddown_claim = Winddown_claim_operation
-Oracle_fallback_set = Oracle_fallback_set_operation
-Oracle_unfreeze = Oracle_unfreeze_operation
-Seasoning_verify = Seasoning_verify_operation
-Hybrid_mint = Hybrid_mint_operation
-Hybrid_redeem = Hybrid_redeem_operation
-Offset_deposit = Offset_deposit_operation
-Offset_claim = Offset_claim_operation
-Issuance_exit_request = Issuance_exit_request_operation
-Oracle_foreign_publish = Oracle_foreign_publish_operation
-Accs_declare_gateway = Accs_declare_gateway_operation
-Accs_deactivate_gateway = Accs_deactivate_gateway_operation
-Accs_create_offer = Accs_create_offer_operation
-Accs_cancel_offer = Accs_cancel_offer_operation
-Accs_match_offer = Accs_match_offer_operation
-Accs_fulfill = Accs_fulfill_operation
-Accs_claim_griefing = Accs_claim_griefing_operation
-
 
 fill_classmaps()

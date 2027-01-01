@@ -181,7 +181,7 @@ class TestAuthorityWireBytes(unittest.TestCase):
         builds a Permission in PQ_FORMAT_CURRENT, and asserts the wire hex
         equals the case's expected_hex (5206 chars, byte-identical to core/JS).
         """
-        case = load_case(11)
+        case = load_case(10)
         key_b58 = case["fields"]["pq_key_auths"][0][0]
         expected = case["expected_hex"]
         self.assertEqual(len(expected), 5206, "expected_hex must be 5206 chars")
