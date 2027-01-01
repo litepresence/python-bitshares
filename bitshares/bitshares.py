@@ -2192,7 +2192,7 @@ class BitShares(AbstractGrapheneChain):
         else:
             try:
                 pool_asset = Asset(pool, blockchain_instance=self)
-            except:
+            except (ValueError, KeyError):
                 raise ValueError("'pool' is neither a pool id nor share asset.")
             if "for_liquidity_pool" in pool_asset:
                 pool_id = pool_asset["for_liquidity_pool"]

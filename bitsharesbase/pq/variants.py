@@ -311,7 +311,7 @@ class PublicKeyVariant:
         # Read exact-size data based on tag (no varint length prefix).
         prefix = b""
         if type_id == KEY_TYPE_MLDSA_87:
-            data_size = 2592
+            data_size = KEY_TYPE_SIZES[KEY_TYPE_MLDSA_87]
         elif type_id == KEY_TYPE_SLH_DSA:
             # SLH-DSA: the parameter-set byte is part of the key payload.
             # 0x03 = SLH-DSA-128s (32-byte key), 0x07 = SLH-DSA-256s (64-byte key)

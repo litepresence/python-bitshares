@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import hashlib
+import struct
 from graphenebase.types import varint
 from graphenebase.ecdsa import sign_message
 from graphenecommon.transactionbuilder import (
@@ -101,6 +102,125 @@ def _pq_hybrid_leg_digest(
     return hashlib.sha384(
         PQ_HYBRID_DOMAIN + chain_id + tx_digest + classical_sig_bytes + key_ref
     ).digest()
+
+
+# ---- Canonical PQ sidechain message packing (BSIP-141 / Spec §F.3) ---------
+#
+# C++ core verifies each PQ sidechain operation's ML-DSA-87 signature over an
+# operation-specific canonical message:
+#
+#   op 91 key_to_key_transfer:
+#     varint(18) || "BTS-PQ-K2K/v1" || from(20B) || to(20B) || amount(i64 LE)
+#     || fee.asset_id(varint) || fee.amount(i64 LE) || from_nonce(u64 LE)
+#
+#   op 92 key_to_blind_transfer:
+#     varint(18) || "BTS-PQ-K2B/v1" || from(20B) || amount(i64 LE)
+#     || blinding_factor(32B) || fee.asset_id(varint) || fee.amount(i64 LE)
+#     || from_nonce(u64 LE)
+#
+#   op 94 key_to_account_transfer:
+#     varint(18) || "BTS-PQ-K2A/v1" || from(20B) || to(varint instance)
+#     || amount(i64 LE) || fee.asset_id(varint) || fee.amount(i64 LE)
+#     || from_nonce(u64 LE)
+#
+# Op 93 blind_to_key_transfer binds fee.asset_id through the input-asset
+# check (input.asset_id == fee.asset_id), not in the signed message.
+#------------------------------------------------------------------------------
+
+
+def _pack_sidechain_message(op_id: int, op) -> bytes:
+    """Build the canonical signing message for a PQ sidechain operation,
+    byte-identical to C++ core's fc::raw::pack sequence.
+
+    Args:
+        op_id: Chain operation id (91, 92, or 94)
+        op: GrapheneObject operation instance (op[1] of an Operation pair)
+
+    Returns:
+        Canonical message bytes to sign with ML-DSA-87.
+    """
+    parts = [varint(18)]
+
+    if op_id == 91:  # key_to_key_transfer
+        parts.append(b"BTS-PQ-K2K/v1")
+        parts.append(bytes(op["from"].data))
+        parts.append(bytes(op["to"].data))
+        parts.append(struct.pack("<q", op["amount"].data))
+        parts.append(varint(op["fee"].asset_id.instance))
+        parts.append(struct.pack("<q", op["fee"].amount.data))
+        parts.append(struct.pack("<Q", op["from_nonce"].data))
+
+    elif op_id == 92:  # key_to_blind_transfer
+        parts.append(b"BTS-PQ-K2B/v1")
+        parts.append(bytes(op["from"].data))
+        # op.amount is Int64 in Python (asset in C++); pack the int64 value
+        parts.append(struct.pack("<q", op["amount"].data))
+        parts.append(bytes(op["blinding_factor"].data))
+        parts.append(varint(op["fee"].asset_id.instance))
+        parts.append(struct.pack("<q", op["fee"].amount.data))
+        parts.append(struct.pack("<Q", op["from_nonce"].data))
+
+    elif op_id == 94:  # key_to_account_transfer
+        parts.append(b"BTS-PQ-K2A/v1")
+        parts.append(bytes(op["from"].data))
+        parts.append(varint(op["to"].instance))  # account_id_type → varint
+        parts.append(struct.pack("<q", op["amount"].data))
+        parts.append(varint(op["fee"].asset_id.instance))
+        parts.append(struct.pack("<q", op["fee"].amount.data))
+        parts.append(struct.pack("<Q", op["from_nonce"].data))
+
+    else:
+        raise ValueError(
+            f"_pack_sidechain_message: unsupported op id {op_id}"
+        )
+
+    return b"".join(parts)
+
+
+def sign_pq_sidechain_operations(self, wallet=None) -> None:
+    """Sign every PQ sidechain operation (ops 91, 92, 94) with ML-DSA-87
+    over its operation-specific canonical message, matching C++ core consensus.
+
+    fee.asset_id is bound in the signed message, preventing cross-asset fee
+    tampering (B-2 remediation). Signatures are raw ML-DSA-87 (tag 0), stored
+    in each op's ``signature`` field.
+
+    Args:
+        wallet: WalletV2 instance to look up PQ private keys.
+    """
+    if not hasattr(self, "ops") or not self.ops:
+        return
+
+    be = get_backend()
+
+    for op in self.ops:
+        op_id = op[0]  # Operation[0] is the type id
+        if op_id not in (91, 92, 94):
+            continue
+        op_obj = op[1]  # Operation[1] is the GrapheneObject
+        sig_data = op_obj["signature"].data if op_obj["signature"] else b""
+        if len(sig_data) > 0:
+            continue  # already signed
+
+        # Look up PQ private key from wallet
+        pq_private_key = None
+        if wallet is not None:
+            try:
+                pq_private_key = wallet.get_pq_key(op_obj["from_key"])
+            except (KeyError, AttributeError):
+                pass
+        if pq_private_key is None:
+            raise KeyError(
+                f"no PQ private key for sidechain operation op {op_id}"
+            )
+
+        msg = _pack_sidechain_message(op_id, op_obj)
+        sig = be.mldsa_sign(pq_private_key, msg)
+        if len(sig) != 4627:
+            raise ValueError(
+                f"ML-DSA-87 signature must be 4627 bytes, got {len(sig)}"
+            )
+        op_obj["signature"].data = sig
 
 
 @BlockchainInstance.inject
@@ -373,6 +493,11 @@ class TransactionBuilder(GrapheneTransactionBuilder):
             sig_variant = SignatureVariant(KEY_TYPE_MLDSA_87, key_ref, sig)
             self.add_pq_signature(sig_variant)
 
+        # Sign each PQ sidechain operation (ops 91, 92, 94) with ML-DSA-87
+        # over its operation-specific canonical message, binding fee.asset_id
+        # in the signature (B-2 remediation).
+        self.sign_pq_sidechain_operations(wallet=wallet)
+
         return self
 
     def sign_transaction_hybrid(self, wallet=None, chain_id=None):
@@ -451,7 +576,14 @@ class TransactionBuilder(GrapheneTransactionBuilder):
             )
             self.add_pq_signature(sig_variant)
 
-    
+        # Sign each PQ sidechain operation (ops 91, 92, 94) with ML-DSA-87
+        # over its operation-specific canonical message, binding fee.asset_id
+        # in the signature (B-2 remediation).
+        self.sign_pq_sidechain_operations(wallet=wallet)
+
+        return self
+
+
 
 # ---- BTS-KA-1 key-addressed transfer memo helper (RK-3) --------------------
 
