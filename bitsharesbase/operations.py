@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from collections import OrderedDict
+from binascii import unhexlify
 
 from graphenebase.types import (
     Array,
@@ -2098,7 +2099,31 @@ class Key_to_blind_transfer_operation(GrapheneObject):
             )
 
 
-class Blind_to_key_transfer_operation(GrapheneObject):
+# ---------------------------------------------------------------------------
+# Fixed-size byte types for stealth spend inputs (blind_to_key_transfer)
+# graphenebase has Sha256 (32B) and Ripemd160 (20B) but no fixed-size type
+# for 33-byte commitments or 163-byte recovery proofs. Bytes() adds a varint
+# length prefix which breaks wire compatibility, so we subclass Bytes and
+# override __bytes__ to emit raw bytes only.
+# ---------------------------------------------------------------------------
+
+class Commitment33(Bytes):
+    """33-byte Pedersen commitment (raw bytes, no length prefix)."""
+    def __bytes__(self):
+        return unhexlify(bytes(self.data, "utf-8"))
+
+
+class Commitment163(Bytes):
+    """163-byte recovery proof (raw bytes, no length prefix)."""
+    def __bytes__(self):
+        return unhexlify(bytes(self.data, "utf-8"))
+
+
+class Stealth_recovery_proof(GrapheneObject):
+    """R15 recovery proof: A_C(33)||A_1(33)||A_2(33)||s_b(32)||s_v(32) = 163 bytes.
+    Design: docs/superpowers/specs/2026-10-08-f08-representation-proof-recovery-design.md
+    """
+
     def __init__(self, *args, **kwargs):
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -2106,12 +2131,62 @@ class Blind_to_key_transfer_operation(GrapheneObject):
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
             super().__init__(
+                OrderedDict([
+                    ("proof_bytes", Commitment163(kwargs["proof_bytes"])),
+                ])
+            )
+
+
+class Stealth_spend_input(GrapheneObject):
+    """One input to blind_to_key_transfer: ring spend input with recovery proof.
+
+    C++: stealth_spend_input { commitment, owner, key_image_v1, key_image_v2,
+    recovery_proof }
+    """
+
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            super().__init__(
+                OrderedDict([
+                    ("commitment", Commitment33(kwargs["commitment"])),
+                    ("owner", Permission(kwargs["owner"])),
+                    ("key_image_v1", Commitment33(kwargs["key_image_v1"])),
+                    ("key_image_v2", Commitment33(kwargs["key_image_v2"])),
+                    ("recovery_proof", Stealth_recovery_proof(kwargs["recovery_proof"])),
+                ])
+            )
+
+
+class Blind_to_key_transfer_operation(GrapheneObject):
+    """blind_to_key_transfer_operation (BSIP-158 tag 93): stealth blind → PQ key.
+
+    Consumes blinded_balance_object commitments via ring spend inputs with
+    recovery proofs, credits a key_balance_object identified by a PQ key hash.
+    Conservation: sum(C_in) == blind(excess, amount + fee), verified via
+    fc::ecc::verify_sum in the evaluator.
+    """
+
+    def __init__(self, *args, **kwargs):
+        if isArgsThisClass(self, args):
+            self.data = args[0].data
+        else:
+            if len(args) == 1 and len(kwargs) == 0:
+                kwargs = args[0]
+            from bitsharesbase.pq.variants import PublicKeyVariant
+            super().__init__(
                 OrderedDict(
                     [
                         ("fee", Asset(kwargs["fee"])),
-                        ("from", ObjectId(kwargs["from"], "account")),
-                        ("to", ObjectId(kwargs["to"], "account")),
-                        ("amount", Asset(kwargs["amount"])),
+                        ("inputs", Array([Stealth_spend_input(i) for i in kwargs["inputs"]])),
+                        ("to_key", PublicKeyVariant(kwargs["to_key"])),
+                        ("to", Ripemd160(kwargs["to"])),
+                        ("amount", Int64(kwargs["amount"])),
+                        ("excess", Sha256(kwargs["excess"])),
+                        ("to_nonce", Uint64(kwargs["to_nonce"])),
                         ("extensions", Set([])),
                     ]
                 )
