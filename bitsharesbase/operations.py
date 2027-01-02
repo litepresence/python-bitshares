@@ -1431,6 +1431,12 @@ class Unblind_to_pq_account_operation(GrapheneObject):
                             pq_memo_key,
                         ),
                         (
+                            "memo",
+                            Optional(Memo(kwargs["memo"]))
+                            if kwargs.get("memo")
+                            else Optional(None)
+                        ),
+                        (
                             "blinding_factor",
                             BlindFactor(kwargs["blinding_factor"]),
                         ),
@@ -1772,6 +1778,7 @@ class Key_transfer_operation(GrapheneObject):
 
     def __init__(self, *args, **kwargs):
         from .pq.pq_format import PQ_FORMAT_CURRENT, pq_format
+        from .pq.key_memo_data import KeyMemoData
 
         if isArgsThisClass(self, args):
             self.data = args[0].data
@@ -1791,6 +1798,12 @@ class Key_transfer_operation(GrapheneObject):
                                 "memo",
                                 Optional(Memo(kwargs["memo"]))
                                 if kwargs.get("memo")
+                                else Optional(None)
+                            ),
+                            (
+                                "key_memo",
+                                Optional(KeyMemoData(kwargs["key_memo"]))
+                                if kwargs.get("key_memo")
                                 else Optional(None)
                             ),
                             ("extensions", Set([])),
@@ -1881,6 +1894,12 @@ class Key_account_create_operation(GrapheneObject):
                                     if kwargs.get("fee_paying_account")
                                     else Optional(None)
                                 ),
+                            ),
+                            (
+                                "memo",
+                                Optional(Memo(kwargs["memo"]))
+                                if kwargs.get("memo")
+                                else Optional(None)
                             ),
                             ("extensions", Set([])),
                         ]
@@ -2125,10 +2144,12 @@ class Stealth_spend_input(GrapheneObject):
 class Stealth_blind_output(GrapheneObject):
     """One blinded output for key_to_blind_transfer.
 
-    C++: stealth_blind_output { commitment, range_proof, owner, recognition }
+    C++: stealth_blind_output { commitment, range_proof, owner, recognition, memo }
     """
 
     def __init__(self, *args, **kwargs):
+        from .pq.key_memo_data import KeyMemoData
+
         if isArgsThisClass(self, args):
             self.data = args[0].data
         else:
@@ -2139,6 +2160,12 @@ class Stealth_blind_output(GrapheneObject):
                     ("commitment", Commitment33(kwargs["commitment"])),
                     ("range_proof", Bytes(kwargs["range_proof"])),
                     ("owner", Permission(kwargs["owner"])),
+                    (
+                        "memo",
+                        Optional(KeyMemoData(kwargs["memo"]))
+                        if kwargs.get("memo")
+                        else Optional(None)
+                    ),
                 ])
             )
 
@@ -2151,6 +2178,7 @@ class Key_to_key_transfer_operation(GrapheneObject):
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
             from bitsharesbase.pq.variants import PublicKeyVariant
+            from bitsharesbase.pq.key_memo_data import KeyMemoData
             super().__init__(
                 OrderedDict(
                     [
@@ -2161,6 +2189,12 @@ class Key_to_key_transfer_operation(GrapheneObject):
                         ("amount", Int64(kwargs["amount"])),
                         ("from_nonce", Uint64(kwargs["from_nonce"])),
                         ("signature", Bytes(kwargs["signature"])),
+                        (
+                            "key_memo",
+                            Optional(KeyMemoData(kwargs["key_memo"]))
+                            if kwargs.get("key_memo")
+                            else Optional(None)
+                        ),
                     ]
                 )
             )
@@ -2174,6 +2208,7 @@ class Key_to_blind_transfer_operation(GrapheneObject):
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
             from bitsharesbase.pq.variants import PublicKeyVariant
+            from bitsharesbase.pq.key_memo_data import KeyMemoData
             super().__init__(
                 OrderedDict(
                     [
@@ -2185,6 +2220,12 @@ class Key_to_blind_transfer_operation(GrapheneObject):
                         ("outputs", Array([Stealth_blind_output(i) for i in kwargs["outputs"]])),
                         ("from_nonce", Uint64(kwargs["from_nonce"])),
                         ("signature", Bytes(kwargs["signature"])),
+                        (
+                            "key_memo",
+                            Optional(KeyMemoData(kwargs["key_memo"]))
+                            if kwargs.get("key_memo")
+                            else Optional(None)
+                        ),
                     ]
                 )
             )
@@ -2198,6 +2239,7 @@ class Blind_to_key_transfer_operation(GrapheneObject):
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
             from bitsharesbase.pq.variants import PublicKeyVariant
+            from bitsharesbase.pq.key_memo_data import KeyMemoData
             super().__init__(
                 OrderedDict(
                     [
@@ -2208,6 +2250,12 @@ class Blind_to_key_transfer_operation(GrapheneObject):
                         ("amount", Int64(kwargs["amount"])),
                         ("excess", Sha256(kwargs["excess"])),
                         ("to_nonce", Uint64(kwargs["to_nonce"])),
+                        (
+                            "key_memo",
+                            Optional(KeyMemoData(kwargs["key_memo"]))
+                            if kwargs.get("key_memo")
+                            else Optional(None)
+                        ),
                     ]
                 )
             )
@@ -2221,6 +2269,7 @@ class Key_to_account_transfer_operation(GrapheneObject):
             if len(args) == 1 and len(kwargs) == 0:
                 kwargs = args[0]
             from bitsharesbase.pq.variants import PublicKeyVariant
+            from bitsharesbase.pq.key_memo_data import KeyMemoData
             super().__init__(
                 OrderedDict(
                     [
@@ -2231,6 +2280,12 @@ class Key_to_account_transfer_operation(GrapheneObject):
                         ("amount", Int64(kwargs["amount"])),
                         ("from_nonce", Uint64(kwargs["from_nonce"])),
                         ("signature", Bytes(kwargs["signature"])),
+                        (
+                            "memo",
+                            Optional(Memo(kwargs["memo"]))
+                            if kwargs.get("memo")
+                            else Optional(None)
+                        ),
                     ]
                 )
             )
