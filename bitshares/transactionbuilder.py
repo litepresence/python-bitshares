@@ -502,10 +502,20 @@ class TransactionBuilder(GrapheneTransactionBuilder):
         be = get_backend()
 
         for op in self.ops:
-            op_id = op[0]  # Operation[0] is the type id
+            # op may be either a raw [op_id, op_object] pair (before
+            # constructTx wraps them in Op_wrapper) or an Op_wrapper
+            # GrapheneObject (after constructTx).
+            if isinstance(op, (list, tuple)) and len(op) == 2:
+                op_id, op_obj = op[0], op[1]
+            else:
+                # Op_wrapper: {"op": Operation(graphene_object)}
+                operation = op.data.get("op")
+                if operation is None:
+                    continue
+                op_id = operation.id
+                op_obj = operation.op  # actual GrapheneObject
             if op_id not in (91, 92, 94):
                 continue
-            op_obj = op[1]  # Operation[1] is the GrapheneObject
             sig_data = op_obj["signature"].data if op_obj["signature"] else b""
             if len(sig_data) > 0:
                 continue  # already signed
