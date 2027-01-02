@@ -34,6 +34,7 @@ from .cryptography import (
     ARGON2ID_TIME_COST,
 )
 from .registry import get_backend
+from .brainkey import _validate_extra_entropy
 
 # Argon2id wallet KDF floor (BSIP-138 / Section 7.2).
 # memory_cost is expressed in KiB by cryptography: 64 MiB = 65536 KiB.
@@ -161,6 +162,7 @@ def derive_wallet_key(
     salt: bytes,
     params: Argon2idParams | None = None,
     backend: AbstractPQBackend | None = None,
+    extra_entropy: Optional[bytes] = None,
 ) -> bytes:
     """Derive a 32-byte wallet encryption key from ``password`` and ``salt``.
 
@@ -172,6 +174,10 @@ def derive_wallet_key(
     ``BTS-PQ-<TIER>/v1/<account>`` (no hashing), matching core's behavior.
     The salt length varies by account name. Legacy 16-byte random salts are
     still accepted for backward compatibility with old wallet files.
+
+    If ``extra_entropy`` is provided (32 bytes from a CSPRNG), it is mixed into
+    the HKDF info as ``b"BTS-PQ-WALLET-KEK/v1" || b"extra" || extra_entropy``,
+    giving callers an independent entropy path beyond the passphrase.
     """
     be = backend or get_backend()
     if isinstance(password, str):
@@ -191,4 +197,7 @@ def derive_wallet_key(
     )
     # HKDF-SHA-384 expansion: Argon2id output -> 32-byte KEK
     info = b"BTS-PQ-WALLET-KEK/v1"
+    if extra_entropy is not None:
+        _validate_extra_entropy(extra_entropy)
+        info = info + b"extra" + bytes(extra_entropy)
     return be.hkdf_sha384(ikm=argon2id_output, salt=b"", info=info, length=32)

@@ -224,6 +224,43 @@ class TestWalletV2(unittest.TestCase):
             w2.unlock("abcdefghijklm")
         self.assertTrue(w2.locked)
 
+    def test_wallet_unlock_independent_entropy_path(self):
+        """W2-07: wallet unlock accepts independent extra_entropy beyond passphrase.
+
+        Creating a wallet with extra_entropy E1, then unlocking with the same
+        E1 succeeds. Unlocking with different E2 or no entropy fails.
+        """
+        path = self._path("wallet-entropy.json")
+        entropy1 = bytes(range(1, 33))
+        entropy2 = bytes(range(33, 65))
+
+        # Create with extra_entropy E1
+        w = WalletV2.create(
+            "correct passphrase", path=path, extra_entropy=entropy1
+        )
+        w.add_key(TEST_WIF, TEST_PUBKEY)
+        w.save(path)
+        w.lock()
+
+        # Reload and unlock with SAME extra_entropy E1 -> succeeds
+        w2 = WalletV2.load(path)
+        w2.unlock("correct passphrase", extra_entropy=entropy1)
+        self.assertFalse(w2.locked)
+        self.assertEqual(w2.get_private_key(TEST_PUBKEY), TEST_WIF)
+        w2.lock()
+
+        # Unlock with DIFFERENT extra_entropy E2 -> fails
+        w3 = WalletV2.load(path)
+        with self.assertRaises(WalletV2Error):
+            w3.unlock("correct passphrase", extra_entropy=entropy2)
+        self.assertTrue(w3.locked)
+
+        # Unlock with NO extra_entropy -> fails (E1 was used at creation)
+        w4 = WalletV2.load(path)
+        with self.assertRaises(WalletV2Error):
+            w4.unlock("correct passphrase")
+        self.assertTrue(w4.locked)
+
 
 class TestWalletV2ImportV1(unittest.TestCase):
     def test_import_v1_from_mock_store(self):

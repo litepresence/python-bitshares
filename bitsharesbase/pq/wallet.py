@@ -106,6 +106,7 @@ class WalletV2:
         params: Optional[Argon2idParams] = None,
         account: Optional[str] = None,
         tier: str = ARGON2ID_TIER_LIGHT,
+        extra_entropy: Optional[bytes] = None,
     ) -> "WalletV2":
         """Create a new wallet v2, derive the master key, and (if ``path`` is
         given) write the encrypted file. The wallet is unlocked in memory.
@@ -113,6 +114,9 @@ class WalletV2:
         ``account`` binds the Argon2id salt to the account identifier per
         Spec 7.2; when omitted the salt is random-only. ``tier`` selects the
         light (64 MiB) or high (256 MiB) Argon2id parameters.
+
+        If ``extra_entropy`` is provided (32 bytes from a CSPRNG), it is mixed
+        into the KEK derivation as independent entropy beyond the passphrase.
         """
         self = cls(backend=backend)
         validate_passphrase(passphrase)
@@ -140,7 +144,11 @@ class WalletV2:
             )
         self._kdf_params = params or Argon2idParams.for_tier(tier)
         kek = derive_wallet_key(
-            passphrase, self._salt, params=self._kdf_params, backend=self.be
+            passphrase,
+            self._salt,
+            params=self._kdf_params,
+            backend=self.be,
+            extra_entropy=extra_entropy,
         )
         master_key = os.urandom(32)
         self._master_key = master_key
@@ -155,8 +163,15 @@ class WalletV2:
 
     # ---- unlock / lock ----------------------------------------------------
 
-    def unlock(self, passphrase: str) -> None:
-        """Unlock the wallet by deriving the KEK and decrypting the master key."""
+    def unlock(
+        self, passphrase: str, extra_entropy: Optional[bytes] = None
+    ) -> None:
+        """Unlock the wallet by deriving the KEK and decrypting the master key.
+
+        If ``extra_entropy`` is provided (32 bytes from a CSPRNG), it is mixed
+        into the wallet KEK derivation as independent entropy beyond the
+        passphrase (per Spec 7.2 / AD-9-126).
+        """
         if self._master_ct is None:
             raise WalletV2Error("wallet has no master key")
         validate_passphrase(passphrase)
@@ -173,7 +188,11 @@ class WalletV2:
             )
         try:
             kek = derive_wallet_key(
-                passphrase, self._salt, params=self._kdf_params, backend=self.be
+                passphrase,
+                self._salt,
+                params=self._kdf_params,
+                backend=self.be,
+                extra_entropy=extra_entropy,
             )
             nonce = bytes.fromhex(self._master_ct["nonce"])
             ct = bytes.fromhex(self._master_ct["ct"])
