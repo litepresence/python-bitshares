@@ -1501,6 +1501,19 @@ class BitShares(AbstractGrapheneChain):
         """
         return self.rpc.get_key_references_pq(keys, **kwargs)
 
+    def get_key_balances(self, key_hash, **kwargs):
+        """
+        Get all key_balance_objects owned by the given PQ key hash.
+
+        Returns kbo state including balance, last_update, and kdf_nonce
+        (replay-protection nonce). One entry per asset held by the key.
+
+        :param str key_hash: 20-byte PQ key hash (hex string)
+        :return: List of key balance objects
+        :rtype: list
+        """
+        return self.rpc.get_key_balances(key_hash, **kwargs)
+
     def reserve(self, amount, account=None, **kwargs):
         """
         Reserve/Burn an amount of this shares.
