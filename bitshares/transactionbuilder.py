@@ -12,7 +12,13 @@ from bitsharesbase import operations
 from bitsharesbase.account import PrivateKey, PublicKey
 from bitsharesbase.objects import Operation
 from bitsharesbase.signedtransactions import Signed_Transaction
-from bitsharesbase.operations import Account_migrate_pq
+from bitsharesbase.operations import (
+    Account_migrate_pq,
+    Key_to_key_transfer_operation,
+    Key_to_blind_transfer_operation,
+    Blind_to_key_transfer_operation,
+    Key_to_account_transfer_operation,
+)
 from bitsharesbase.pq.variants import (
     PublicKeyVariant,
     SignatureVariant,
@@ -143,31 +149,31 @@ def _pack_sidechain_message(op_id: int, op) -> bytes:
 
     if op_id == 91:  # key_to_key_transfer
         parts.append(b"BTS-PQ-K2K/v1")
-        parts.append(bytes(op["from"].data))
-        parts.append(bytes(op["to"].data))
+        parts.append(bytes.fromhex(op["from"].data))
+        parts.append(bytes.fromhex(op["to"].data))
         parts.append(struct.pack("<q", op["amount"].data))
-        parts.append(varint(op["fee"].asset_id.instance))
-        parts.append(struct.pack("<q", op["fee"].amount.data))
+        parts.append(varint(int(str(op["fee"]["asset_id"].instance))))
+        parts.append(struct.pack("<q", op["fee"]["amount"].data))
         parts.append(struct.pack("<Q", op["from_nonce"].data))
 
     elif op_id == 92:  # key_to_blind_transfer
         parts.append(b"BTS-PQ-K2B/v1")
-        parts.append(bytes(op["from"].data))
+        parts.append(bytes.fromhex(op["from"].data))
         # op.amount is Asset {amount, asset_id} in Python now, matching C++ asset
-        parts.append(struct.pack("<q", op["amount"].amount.data))
-        parts.append(varint(op["amount"].asset_id.instance))
-        parts.append(bytes(op["blinding_factor"].data))
-        parts.append(varint(op["fee"].asset_id.instance))
-        parts.append(struct.pack("<q", op["fee"].amount.data))
+        parts.append(struct.pack("<q", op["amount"]["amount"].data))
+        parts.append(varint(int(str(op["amount"]["asset_id"].instance))))
+        parts.append(bytes.fromhex(op["blinding_factor"].data))
+        parts.append(varint(int(str(op["fee"]["asset_id"].instance))))
+        parts.append(struct.pack("<q", op["fee"]["amount"].data))
         parts.append(struct.pack("<Q", op["from_nonce"].data))
 
     elif op_id == 94:  # key_to_account_transfer
         parts.append(b"BTS-PQ-K2A/v1")
-        parts.append(bytes(op["from"].data))
-        parts.append(varint(op["to"].instance))  # account_id_type → varint
+        parts.append(bytes.fromhex(op["from"].data))
+        parts.append(varint(int(str(op["to"].instance))))
         parts.append(struct.pack("<q", op["amount"].data))
-        parts.append(varint(op["fee"].asset_id.instance))
-        parts.append(struct.pack("<q", op["fee"].amount.data))
+        parts.append(varint(int(str(op["fee"]["asset_id"].instance))))
+        parts.append(struct.pack("<q", op["fee"]["amount"].data))
         parts.append(struct.pack("<Q", op["from_nonce"].data))
 
     else:
@@ -176,52 +182,6 @@ def _pack_sidechain_message(op_id: int, op) -> bytes:
         )
 
     return b"".join(parts)
-
-
-def sign_pq_sidechain_operations(self, wallet=None) -> None:
-    """Sign every PQ sidechain operation (ops 91, 92, 94) with ML-DSA-87
-    over its operation-specific canonical message, matching C++ core consensus.
-
-    fee.asset_id is bound in the signed message, preventing cross-asset fee
-    tampering (B-2 remediation). Signatures are raw ML-DSA-87 (tag 0), stored
-    in each op's ``signature`` field.
-
-    Args:
-        wallet: WalletV2 instance to look up PQ private keys.
-    """
-    if not hasattr(self, "ops") or not self.ops:
-        return
-
-    be = get_backend()
-
-    for op in self.ops:
-        op_id = op[0]  # Operation[0] is the type id
-        if op_id not in (91, 92, 94):
-            continue
-        op_obj = op[1]  # Operation[1] is the GrapheneObject
-        sig_data = op_obj["signature"].data if op_obj["signature"] else b""
-        if len(sig_data) > 0:
-            continue  # already signed
-
-        # Look up PQ private key from wallet
-        pq_private_key = None
-        if wallet is not None:
-            try:
-                pq_private_key = wallet.get_pq_key(op_obj["from_key"])
-            except (KeyError, AttributeError):
-                pass
-        if pq_private_key is None:
-            raise KeyError(
-                f"no PQ private key for sidechain operation op {op_id}"
-            )
-
-        msg = _pack_sidechain_message(op_id, op_obj)
-        sig = be.mldsa_sign(pq_private_key, msg)
-        if len(sig) != 4627:
-            raise ValueError(
-                f"ML-DSA-87 signature must be 4627 bytes, got {len(sig)}"
-            )
-        op_obj["signature"].data = sig
 
 
 @BlockchainInstance.inject
@@ -384,6 +344,191 @@ class TransactionBuilder(GrapheneTransactionBuilder):
         self.appendOps([op])
         self.signed = False
         return self
+
+    # ---- PQ key sidepath operations (BSIP-158, ops 91-94) ----
+
+    def add_key_to_key_transfer_operation(
+        self, from_key, to_key_hash, amount, asset, from_nonce
+    ):
+        """Build and append a key_to_key_transfer operation (op 91).
+
+        :param from_key: source PQ public key (PublicKeyVariant, BTSMLD
+          base58 string, or ``(type, data)`` pair).
+        :param str to_key_hash: destination key hash (hex string).
+        :param int amount: transfer amount.
+        :param str asset: fee asset id (e.g. ``1.3.0``).
+        :param int from_nonce: sender nonce.
+        :return: self
+        """
+        from_key_variant = self._norm_pq_key(from_key)
+        from_hash = (
+            hashlib.sha384(b"\x00" + bytes(from_key_variant.data))
+            .digest()[:20]
+            .hex()
+        )
+        op = Key_to_key_transfer_operation(
+            {
+                "fee": {"amount": 0, "asset_id": asset},
+                "from": from_hash,
+                "from_key": from_key_variant,
+                "to": to_key_hash,
+                "amount": amount,
+                "from_nonce": from_nonce,
+                "signature": b"",
+            }
+        )
+        self.appendOps([op])
+        self.signed = False
+        return self
+
+    def add_key_to_blind_transfer_operation(
+        self, from_key, amount, asset, blinding_factor, outputs, from_nonce
+    ):
+        """Build and append a key_to_blind_transfer operation (op 92).
+
+        :param from_key: source PQ public key (PublicKeyVariant, BTSMLD
+          base58 string, or ``(type, data)`` pair).
+        :param int amount: transfer amount.
+        :param str asset: fee and transfer asset id (e.g. ``1.3.0``).
+        :param blinding_factor: 32-byte blinding factor (bytes or hex).
+        :param outputs: list of blinded output dicts.
+        :param int from_nonce: sender nonce.
+        :return: self
+        """
+        from_key_variant = self._norm_pq_key(from_key)
+        from_hash = (
+            hashlib.sha384(b"\x00" + bytes(from_key_variant.data))
+            .digest()[:20]
+            .hex()
+        )
+        op = Key_to_blind_transfer_operation(
+            {
+                "fee": {"amount": 0, "asset_id": asset},
+                "from": from_hash,
+                "from_key": from_key_variant,
+                "amount": {"amount": amount, "asset_id": asset},
+                "blinding_factor": blinding_factor,
+                "outputs": outputs,
+                "from_nonce": from_nonce,
+                "signature": b"",
+            }
+        )
+        self.appendOps([op])
+        self.signed = False
+        return self
+
+    def add_blind_to_key_transfer_operation(
+        self, inputs, to_key, to_key_hash, amount, excess, to_nonce
+    ):
+        """Build and append a blind_to_key_transfer operation (op 93).
+
+        This operation has NO signature field: it is bound by recovery
+        proofs and the conservation kernel rather than ML-DSA signing.
+
+        :param inputs: list of spend input dicts.
+        :param to_key: destination PQ public key (PublicKeyVariant, BTSMLD
+          base58 string, or ``(type, data)`` pair).
+        :param str to_key_hash: destination key hash (Ripemd160, hex string).
+        :param int amount: transfer amount.
+        :param str excess: conservation kernel excess (Sha256, hex string).
+        :param int to_nonce: recipient nonce.
+        :return: self
+        """
+        op = Blind_to_key_transfer_operation(
+            {
+                "fee": {"amount": 0, "asset_id": "1.3.0"},
+                "inputs": inputs,
+                "to_key": self._norm_pq_key(to_key),
+                "to": to_key_hash,
+                "amount": amount,
+                "excess": excess,
+                "to_nonce": to_nonce,
+            }
+        )
+        self.appendOps([op])
+        self.signed = False
+        return self
+
+    def add_key_to_account_transfer_operation(
+        self, from_key, to_account, amount, asset, from_nonce
+    ):
+        """Build and append a key_to_account_transfer operation (op 94).
+
+        :param from_key: source PQ public key (PublicKeyVariant, BTSMLD
+          base58 string, or ``(type, data)`` pair).
+        :param str to_account: destination account id or name.
+        :param int amount: transfer amount.
+        :param str asset: fee asset id (e.g. ``1.3.0``).
+        :param int from_nonce: sender nonce.
+        :return: self
+        """
+        from_key_variant = self._norm_pq_key(from_key)
+        from_hash = (
+            hashlib.sha384(b"\x00" + bytes(from_key_variant.data))
+            .digest()[:20]
+            .hex()
+        )
+        op = Key_to_account_transfer_operation(
+            {
+                "fee": {"amount": 0, "asset_id": asset},
+                "from": from_hash,
+                "from_key": from_key_variant,
+                "to": to_account,
+                "amount": amount,
+                "from_nonce": from_nonce,
+                "signature": b"",
+            }
+        )
+        self.appendOps([op])
+        self.signed = False
+        return self
+
+    # ---- PQ signing ---------------------------------------------------------
+
+    def sign_pq_sidechain_operations(self, wallet=None) -> None:
+        """Sign every PQ sidechain operation (ops 91, 92, 94) with ML-DSA-87
+        over its operation-specific canonical message, matching C++ core consensus.
+
+        fee.asset_id is bound in the signed message, preventing cross-asset fee
+        tampering (B-2 remediation). Signatures are raw ML-DSA-87 (tag 0), stored
+        in each op's ``signature`` field.
+
+        Args:
+            wallet: WalletV2 instance to look up PQ private keys.
+        """
+        if not hasattr(self, "ops") or not self.ops:
+            return
+
+        be = get_backend()
+
+        for op in self.ops:
+            op_id = op[0]  # Operation[0] is the type id
+            if op_id not in (91, 92, 94):
+                continue
+            op_obj = op[1]  # Operation[1] is the GrapheneObject
+            sig_data = op_obj["signature"].data if op_obj["signature"] else b""
+            if len(sig_data) > 0:
+                continue  # already signed
+
+            # Look up PQ private key from wallet
+            pq_private_key = None
+            if wallet is not None:
+                try:
+                    pq_private_key = wallet.get_pq_key(op_obj["from_key"])
+                except (KeyError, AttributeError):
+                    pass
+            if pq_private_key is None:
+                raise KeyError(
+                    f"no PQ private key for sidechain operation op {op_id}"
+                )
+
+            msg = _pack_sidechain_message(op_id, op_obj)
+            sig = be.mldsa_sign(pq_private_key, msg)
+            if len(sig) != 4627:
+                raise ValueError(
+                    f"ML-DSA-87 signature must be 4627 bytes, got {len(sig)}"
+                )
+            op_obj["signature"].data = sig
 
     # ---- PQ-aware authority discovery (Spec v2.0 Sections 4.14 and 13.1) ----
 
