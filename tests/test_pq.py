@@ -283,6 +283,54 @@ class TestArgon2idKDF(unittest.TestCase):
         self.assertNotEqual(light, high)
 
 
+class TestCrossLanguageKDFVectors(unittest.TestCase):
+    """W2-09: Cross-language KDF vector equivalence.
+
+    Loads the shared corpus at /workspace/corpus/argon2id_vectors.json and
+    verifies the Python wallet KDF (Argon2id + HKDF-SHA384 expansion) produces
+    byte-identical output to the C++ core and JS SDK implementations for all
+    three vectors (light/high tiers, short password).
+    """
+
+    CORPUS_PATH = "/workspace/corpus/argon2id_vectors.json"
+
+    def setUp(self):
+        self.backend = get_backend()
+
+    def _load_vectors(self):
+        import json
+        import os
+
+        path = os.environ.get("BTS_KDF_VECTORS_PATH", self.CORPUS_PATH)
+        with open(path) as f:
+            return json.load(f)["vectors"]
+
+    def test_corpus_vectors_load(self):
+        """Corpus file exists and has the expected structure."""
+        vectors = self._load_vectors()
+        self.assertGreaterEqual(len(vectors), 3)
+        names = {v["name"] for v in vectors}
+        self.assertIn("light_tier_alice", names)
+        self.assertIn("high_tier_bob", names)
+        self.assertIn("light_tier_short_password", names)
+
+    def test_all_vectors_match_corpus(self):
+        """Python derive_wallet_key output matches corpus derived_key_hex."""
+        vectors = self._load_vectors()
+        for vec in vectors:
+            with self.subTest(vec=vec["name"]):
+                salt = bytes.fromhex(vec["salt_hex"])
+                params = Argon2idParams.for_tier(vec["tier"])
+                key = derive_wallet_key(
+                    vec["password"], salt, params=params, backend=self.backend
+                )
+                self.assertEqual(
+                    key.hex(),
+                    vec["derived_key_hex"],
+                    f"Vector {vec['name']} derived key mismatch",
+                )
+
+
 class TestPQMemoKATs(unittest.TestCase):
     """Hybrid KEM + AES-GCM memo tests (BSIP-139)."""
 
