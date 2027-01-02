@@ -104,6 +104,7 @@ from .canary import (
     verify_canary,
 )
 from .address import derive_pq_address, parse_pq_address
+from .key_memo_data import KeyMemoData
 from .receive_code import (
     RECEIVE_CODE_SIZE,
     ReceiveCodeError,
@@ -196,4 +197,5 @@ __all__ = [
     "import_receive_code_text",
     "parse_receive_code",
     "verify_receive_code",
+    "KeyMemoData",
 ]
