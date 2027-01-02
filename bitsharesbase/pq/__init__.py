@@ -103,7 +103,7 @@ from .canary import (
     is_secp256k1_compromised,
     verify_canary,
 )
-from .address import derive_pq_address, parse_pq_address
+from .address import derive_pq_address, parse_pq_address, derive_fullkey_address, parse_fullkey_address
 from .key_memo_data import KeyMemoData
 from .receive_code import (
     RECEIVE_CODE_SIZE,
@@ -190,6 +190,8 @@ __all__ = [
     "check_governance_floors",
     "derive_pq_address",
     "parse_pq_address",
+    "derive_fullkey_address",
+    "parse_fullkey_address",
     "RECEIVE_CODE_SIZE",
     "ReceiveCodeError",
     "export_receive_code",

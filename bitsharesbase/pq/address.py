@@ -21,8 +21,13 @@ _GENERATOR = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
 _BECH32M_CONST = 0x2BC830A3
 
 HRP = "bts"
+HRP_FULLKEY = "bts1k"
 ADDRESS_SIZE = 20
 ML_DSA_87_PUBLIC_KEY_SIZE = 2592
+ML_KEM_1024_ENCAP_KEY_SIZE = 1568
+FULLKEY_MLDSA_SIZE = ML_DSA_87_PUBLIC_KEY_SIZE
+FULLKEY_MLKEM_SIZE = ML_KEM_1024_ENCAP_KEY_SIZE
+FULLKEY_SIZE = FULLKEY_MLDSA_SIZE + FULLKEY_MLKEM_SIZE + 2  # +2 for tag bytes
 
 
 def _polymod(values: list[int]) -> int:
@@ -129,3 +134,69 @@ def parse_pq_address(addr: str) -> bytes:
             "expected %d-byte payload, got %d" % (ADDRESS_SIZE, len(data))
         )
     return data
+
+
+def derive_fullkey_address(mldsa_pk: bytes, mlkem_ek: bytes) -> str:
+    """Derive the bts1k full-key address from ML-DSA-87 public key + ML-KEM-1024 ek.
+
+    ``address = bech32m("bts1k", 0x00 || mldsa_pk || 0x00 || mlkem_ek)``.
+
+    Args:
+        mldsa_pk: 2592-byte ML-DSA-87 public key (raw bytes).
+        mlkem_ek: 1568-byte ML-KEM-1024 encapsulation key (raw bytes).
+
+    Returns:
+        bech32m address with HRP ``bts1k``.
+
+    Raises:
+        ValueError: if inputs are not the expected lengths.
+    """
+    if not isinstance(mldsa_pk, (bytes, bytearray)):
+        raise ValueError("mldsa_pk must be bytes")
+    if not isinstance(mlkem_ek, (bytes, bytearray)):
+        raise ValueError("mlkem_ek must be bytes")
+    if len(mldsa_pk) != ML_DSA_87_PUBLIC_KEY_SIZE:
+        raise ValueError(
+            "mldsa_pk must be %d bytes, got %d" % (ML_DSA_87_PUBLIC_KEY_SIZE, len(mldsa_pk))
+        )
+    if len(mlkem_ek) != ML_KEM_1024_ENCAP_KEY_SIZE:
+        raise ValueError(
+            "mlkem_ek must be %d bytes, got %d" % (ML_KEM_1024_ENCAP_KEY_SIZE, len(mlkem_ek))
+        )
+
+    payload = b"\x00" + bytes(mldsa_pk) + b"\x00" + bytes(mlkem_ek)
+    return _bech32m_encode(HRP_FULLKEY, payload)
+
+
+def parse_fullkey_address(addr: str) -> tuple[bytes, bytes]:
+    """Parse a bts1k full-key address back to its ML-DSA-87 pk and ML-KEM-1024 ek.
+
+    Args:
+        addr: bech32m address with HRP ``bts1k``.
+
+    Returns:
+        Tuple of (mldsa_pk, mlkem_ek) as bytes.
+
+    Raises:
+        ValueError: on wrong HRP, wrong payload length, bad characters, or
+            checksum mismatch.
+    """
+    hrp, data = _bech32m_decode(addr)
+    if hrp != HRP_FULLKEY:
+        raise ValueError('expected HRP "%s", got "%s"' % (HRP_FULLKEY, hrp))
+    expected_len = FULLKEY_MLDSA_SIZE + FULLKEY_MLKEM_SIZE + 2  # +2 for tag bytes
+    if len(data) != expected_len:
+        raise ValueError(
+            "expected %d-byte payload (tags + keys), got %d" % (expected_len, len(data))
+        )
+
+    # payload format: 0x00 || mldsa_pk(2592) || 0x00 || mlkem_ek(1568)
+    if data[0] != 0x00:
+        raise ValueError("expected ML-DSA-87 tag 0x00")
+    mldsa_pk = data[1 : 1 + FULLKEY_MLDSA_SIZE]
+    tag_idx = 1 + FULLKEY_MLDSA_SIZE
+    if data[tag_idx] != 0x00:
+        raise ValueError("expected ML-KEM-1024 tag 0x00")
+    mlkem_ek = data[tag_idx + 1 : tag_idx + 1 + FULLKEY_MLKEM_SIZE]
+
+    return mldsa_pk, mlkem_ek
